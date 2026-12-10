@@ -1,14 +1,34 @@
 #!/bin/sh
 # The reader app only goes online over Wi-Fi. The VM's kernel simulates two
-# Wi-Fi radios: wlan0 is the tablet's, and this script turns wlan1 into an open
-# access point, "reMarkable-VM", and has the tablet join it. Internet traffic
-# itself still leaves through the VM's wired connection.
+# Wi-Fi radios: wlan0 is the tablet's, and this script turns wlan1 into an
+# access point and has the tablet join it. Internet traffic itself still leaves
+# through the VM's wired connection.
 set -e
-ip addr add 192.168.77.1/24 dev wlan1
-wpa_supplicant -B -i wlan1 -D nl80211 -c /opt/rm-vm/wifi-ap.conf
+. /opt/rm-vm/wifi.env      # WIFI_SSID, WIFI_PASSWORD (empty = open network); written by entrypoint.sh
 
-# Join from the tablet's side. (The tablet's own Wi-Fi list does not show this
-# network, so it cannot be picked there; its settings do show it as connected.)
-( until nmcli -w 15 dev wifi connect reMarkable-VM >/dev/null 2>&1; do sleep 3; done ) &
+# wpa_supplicant in access-point mode (mode=2) on channel 6
+{
+    echo 'network={'
+    echo "    ssid=\"$WIFI_SSID\""
+    echo '    mode=2'
+    echo '    frequency=2437'
+    if [ -n "$WIFI_PASSWORD" ]; then
+        echo '    key_mgmt=WPA-PSK'
+        echo '    proto=RSN'
+        echo '    pairwise=CCMP'
+        echo "    psk=\"$WIFI_PASSWORD\""
+    else
+        echo '    key_mgmt=NONE'
+    fi
+    echo '}'
+} > /run/rm-vm-wifi-ap.conf
+
+ip addr add 192.168.77.1/24 dev wlan1
+wpa_supplicant -B -i wlan1 -D nl80211 -c /run/rm-vm-wifi-ap.conf
+
+# Join from the tablet's side. The tablet's own list of networks stays empty in
+# the VM; to join by hand instead, forget the network in Settings > Wi-Fi and
+# use "Join other network" there.
+( until nmcli -w 15 dev wifi connect "$WIFI_SSID" ${WIFI_PASSWORD:+password "$WIFI_PASSWORD"} >/dev/null 2>&1; do sleep 3; done ) &
 
 exec udhcpd -f /opt/rm-vm/wifi-dhcp.conf

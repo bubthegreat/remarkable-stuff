@@ -1,3 +1,4 @@
 screenshot.png
 *.img
 *.img.gz
+.env
