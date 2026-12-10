@@ -1,0 +1,30 @@
+# A virtual reMarkable Paper Pro in two containers.
+#   tablet  runs the tablet's own operating system and reader app in QEMU
+#   viewer  shows the tablet's screen in a browser (noVNC) and sends your input
+name: remarkable-vm
+
+services:
+  tablet:
+    build: ./tablet
+    init: true
+    volumes:
+      - state:/state                 # firmware image, the tablet's /home and /data
+    ports:
+      - "127.0.0.1:2222:22"          # SSH into the tablet
+    stop_grace_period: 60s           # time for the tablet to power off cleanly
+    healthcheck:                     # healthy = the reader app has drawn its first screen
+      test: ["CMD", "test", "-e", "/tmp/ready"]
+      interval: 5s
+      start_period: 5m
+
+  viewer:
+    build: ./viewer
+    init: true
+    ports:
+      - "127.0.0.1:6080:6080"        # http://localhost:6080
+    depends_on:
+      tablet:
+        condition: service_healthy
+
+volumes:
+  state:
