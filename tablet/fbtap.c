@@ -1,9 +1,9 @@
 /* fbtap: show and drive the reMarkable reader app (xochitl) over VNC.
  *
  * Loaded into every program on the tablet through /etc/ld.so.preload, and
- * active only in Qt programs that draw to the e-paper screen: the reader app,
- * or your own app while the reader app is stopped. Nothing is patched; apps
- * draw and read input exactly as on the tablet.
+ * active only in Qt programs with a screen interface: the reader app, or your
+ * own app while the reader app is stopped. Nothing is patched; apps draw and
+ * read input exactly as on the tablet.
  *
  * Screen. The app paints every screen into an in-memory 32-bit image and then
  * turns it into e-paper drive signals. fbtap hooks the QImage constructor to
@@ -116,6 +116,7 @@ static const int keys_all[] = {
     KEY_PAGEDOWN, KEY_DELETE, KEY_POWER, KEY_LEFTMETA, KEY_RIGHTCTRL, KEY_RIGHTALT,
 };
 static void uinput_setup_all(void) {
+    if (ut >= 0) return;                            /* already done */
     ut = open("/dev/uinput", O_WRONLY | O_NONBLOCK);
     if (ut < 0) { logf_("no input: cannot open /dev/uinput: %s\n", strerror(errno)); return; }
     /* "Elan touch input": type-B multitouch, direct */
@@ -614,10 +615,19 @@ static void start(void) {
     pthread_sigmask(SIG_SETMASK, &old, NULL);
 }
 
-/* Create the virtual input devices before a Qt GUI program scans for input
- * hardware. Any other program is left alone. */
-__attribute__((constructor)) static void fbtap_init(void) {
-    if (dlsym(RTLD_DEFAULT, "_ZN15QGuiApplicationC1ERiPPci")) uinput_setup_all();   /* QGuiApplication's constructor */
+/* Create the virtual input devices when a program constructs its
+ * QGuiApplication: just before Qt looks for input hardware (it looks once),
+ * and only in programs that have a screen interface at all. (Both forms of
+ * the constructor are hooked; a program calls one or the other.) */
+void _ZN15QGuiApplicationC1ERiPPci(void *self, int *argc, char **argv, int flags) {
+    static void (*real)(void *, int *, char **, int);
+    if (!real) real = dlsym(RTLD_NEXT, "_ZN15QGuiApplicationC1ERiPPci");
+    uinput_setup_all(); real(self, argc, argv, flags);
+}
+void _ZN15QGuiApplicationC2ERiPPci(void *self, int *argc, char **argv, int flags) {
+    static void (*real)(void *, int *, char **, int);
+    if (!real) real = dlsym(RTLD_NEXT, "_ZN15QGuiApplicationC2ERiPPci");
+    uinput_setup_all(); real(self, argc, argv, flags);
 }
 
 /* QImage::QImage(uchar *data, int w, int h, qsizetype bytesPerLine, Format, cleanup, cleanupInfo) */

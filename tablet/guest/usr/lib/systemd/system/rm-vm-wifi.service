@@ -1,0 +1,8 @@
+[Unit]
+Description=VM: simulated Wi-Fi access point "reMarkable-VM"
+BindsTo=sys-subsystem-net-devices-wlan1.device
+After=sys-subsystem-net-devices-wlan1.device
+
+[Service]
+ExecStart=/opt/rm-vm/wifi-ap
+Restart=on-failure

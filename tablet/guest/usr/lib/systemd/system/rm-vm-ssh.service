@@ -2,7 +2,6 @@
 Description=VM: SSH server
 # The tablet's own SSH units listen on USB and Wi-Fi only and check for
 # developer mode, so the VM runs its own.
-After=network.target
 RequiresMountsFor=/home
 
 [Service]

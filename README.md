@@ -81,6 +81,14 @@ docker compose exec -T tablet rfb tap 810 1915 sleep 2 shot > after.png
 docker compose exec -T tablet rfb --help
 ```
 
+## Wi-Fi and the cloud
+
+The reader app only goes online over Wi-Fi, so the VM simulates one: the
+tablet is connected to a network called "reMarkable-VM" (Settings > Wi-Fi
+shows it). Traffic reaches the internet through Docker. With that, Settings >
+General > Account offers pairing with a reMarkable account, and the tablet's
+cloud-sync service runs. Pairing itself has not been tried.
+
 ## Firmware
 
 The tablet's root filesystem holds reMarkable's proprietary software. It is
@@ -111,10 +119,10 @@ The reader app is not patched. Everything the VM changes is in these places:
 
 | Where | What |
 |---|---|
-| `tablet/kernel/rm-vm.config` | kernel options for QEMU's virtual hardware |
+| `tablet/kernel/rm-vm.config` | kernel options for QEMU's virtual hardware and the simulated Wi-Fi radios |
 | `tablet/kernel/virt_orientation.c` | stand-in for the orientation sensor; the app will not start without one |
 | `tablet/rm-vm.dts` | two device-tree nodes the app expects |
-| `tablet/guest/` | files laid over the root filesystem, same paths: `fstab`, a login shell without the developer-mode check, the app's service additions, an SSH service, the key-store setup, the `run-app` helper |
+| `tablet/guest/` | files laid over the root filesystem, same paths: `fstab`, a login shell without the developer-mode check, the app's service additions, an SSH service, the key-store setup, the Wi-Fi access point, the `run-app` helper |
 | `tablet/fbtap.c` | loaded into whichever Qt app owns the screen: serves the screen over VNC and creates the virtual touch screen, pen and keyboard |
 | `tablet/entrypoint.sh` | puts the root filesystem together and starts QEMU; lists the tablet services that are switched off, and why |
 
@@ -130,10 +138,11 @@ Two stand-ins deserve a note:
 
 - The CPU is emulated in software: an x86 host cannot run ARM code natively.
   The VM has 4 cores like the tablet, but timing is not the tablet's.
-- No battery (shows 0%), front light or Wi-Fi hardware. The tablet does have a
-  wired network connection with internet access through Docker.
+- No battery (shows 0%) or front light. Wi-Fi is one simulated network; the
+  tablet's list of other networks stays empty.
 - Pen pressure and tilt are fixed values. Touch is one finger, plus the
   wheel's two-finger scroll.
-- Signing in to a reMarkable account has not been tried.
+- Pairing with a reMarkable account has not been tried. The VM has no factory
+  identity, so the cloud may refuse it.
 - The viewer and SSH are reachable from your own machine only (`127.0.0.1`).
   The viewer has no password.
