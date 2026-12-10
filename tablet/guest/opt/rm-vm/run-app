@@ -1,0 +1,13 @@
+#!/bin/sh
+# Run a program on the e-paper screen, as reMarkable's developer docs describe
+# (reader app stopped, QT_QUICK_BACKEND=epaper, -platform epaper), but as a
+# systemd unit: starting it stops the reader app, and the reader app comes
+# back when the program ends, however it ends (Ctrl-C, a crash, a lost
+# connection, or starting the reader app or another program).
+[ -t 0 ] && io=--pty || io="--pipe --wait"
+systemctl stop rm-vm-app 2>/dev/null
+exec systemd-run --quiet --collect $io --unit rm-vm-app \
+    -p Conflicts=xochitl.service -p After=xochitl.service \
+    -p ExecStopPost="/bin/systemctl --no-block start xochitl.service" \
+    -p WorkingDirectory=/home/root -E HOME=/home/root \
+    -E QT_QUICK_BACKEND=epaper "$@" -platform epaper

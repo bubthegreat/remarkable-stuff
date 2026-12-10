@@ -3,11 +3,12 @@ URL := http://localhost:6080
 DC  := docker compose
 
 .DEFAULT_GOAL := help
-.PHONY: help setup run stop shell logs screenshot test reset clean
+.PHONY: help setup run app stop shell logs screenshot test reset clean
 
 help:
 	@echo "make setup        build everything and fetch the tablet's firmware"
 	@echo "make run          start the tablet; prints the URL to open"
+	@echo "make app APP=dir  build the CMake project in dir with reMarkable's SDK, run it on the tablet"
 	@echo "make stop         power the tablet off"
 	@echo "make shell        root shell on the tablet"
 	@echo "make logs         follow the tablet's console"
@@ -35,6 +36,16 @@ run:
 	@echo
 	@echo "Tablet is up: $(URL)"
 	@echo "left button = finger, right = pen, middle = eraser, wheel = scroll, F9 = power button"
+
+# Build with the SDK (as you, so the build folder is yours), copy the program
+# to the tablet, and run it in place of the reader app. Ctrl-C ends it.
+app:
+	@test -d "$(APP)" || { echo "usage: make app APP=path/to/cmake/project"; exit 1; }
+	$(DC) run --rm --user $$(id -u):$$(id -g) -v "$(abspath $(APP))":/src sdk
+	@program=$$(cat "$(APP)/build-rm/.program") && \
+	  $(DC) exec -T tablet guest "cat > /home/root/$$program && chmod +x /home/root/$$program" < "$(APP)/build-rm/$$program" && \
+	  echo "running $$program on the tablet; Ctrl-C to stop" && \
+	  $(DC) exec tablet guest /opt/rm-vm/run-app /home/root/$$program
 
 stop:
 	$(DC) down

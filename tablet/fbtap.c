@@ -34,6 +34,7 @@
 #include <netinet/tcp.h>
 #include <poll.h>
 #include <pthread.h>
+#include <signal.h>
 #include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -53,6 +54,7 @@ static unsigned char *fb;     /* app framebuffer: 0xffRRGGBB per pixel, native e
 static int fbw, fbh;
 static long long fbbpl;
 static pthread_once_t once = PTHREAD_ONCE_INIT;
+static pthread_mutex_t fb_lock = PTHREAD_MUTEX_INITIALIZER;   /* held while reading the app's screen memory */
 
 static void logf_(const char *fmt, ...) {
     va_list ap;
@@ -525,6 +527,8 @@ static void serve(int c) {
 
         /* find changed tiles, refresh the shadow copy */
         int nd = 0;
+        pthread_mutex_lock(&fb_lock);
+        if (!fb) { pthread_mutex_unlock(&fb_lock); break; }               /* the app is closing its screen */
         for (int j = 0; j < ty; j++)
             for (int i = 0; i < tx; i++) {
                 int x0 = i * TW, y0 = j * TH, w = (x0 + TW > fbw) ? fbw - x0 : TW, h = (y0 + TH > fbh) ? fbh - y0 : TH, d = force;
@@ -535,6 +539,7 @@ static void serve(int c) {
                 }
                 dirty[j * tx + i] = d; nd += d;
             }
+        pthread_mutex_unlock(&fb_lock);
         if (!nd) continue;
         force = 0; want = 0;
 
@@ -599,9 +604,14 @@ static void *server(void *arg) {
 }
 
 static void start(void) {
+    /* fbtap's threads (this one and all it starts) take no signals: the app's
+     * handlers must run on the app's own threads */
+    sigset_t all, old;
+    sigfillset(&all); pthread_sigmask(SIG_BLOCK, &all, &old);
     pthread_t t; pthread_attr_t at;
     pthread_attr_init(&at); pthread_attr_setdetachstate(&at, PTHREAD_CREATE_DETACHED);
     pthread_create(&t, &at, server, 0);
+    pthread_sigmask(SIG_SETMASK, &old, NULL);
 }
 
 /* Create the virtual input devices before a Qt GUI program scans for input
@@ -622,4 +632,42 @@ void _ZN6QImageC1EPhiixNS_6FormatEPFvPvES2_(void *self, unsigned char *data, int
         logf_("framebuffer found: %dx%d stride %lld at %p\n", w, h, bpl, (void *)data);
         pthread_once(&once, start);
     }
+}
+
+/* An app frees its screen memory when it ends. fbtap must stop reading that
+ * memory first, or the app crashes on the way out. There are two ways out:
+ *
+ * 1. The app quits by itself: its QGuiApplication is destroyed. (Both forms
+ *    of the destructor are hooked; an app calls one or the other.)
+ * 2. SIGTERM or SIGINT ("systemctl stop", Ctrl-C): the e-paper library
+ *    installs handlers for these with signal() and frees the screen inside
+ *    them. signal() is hooked to run screen_closing() before such a handler. */
+static void screen_closing(void) {
+    pthread_mutex_lock(&fb_lock); fb = NULL; pthread_mutex_unlock(&fb_lock);
+}
+
+void _ZN15QGuiApplicationD1Ev(void *self) {
+    static void (*real)(void *);
+    if (!real) real = dlsym(RTLD_NEXT, "_ZN15QGuiApplicationD1Ev");
+    screen_closing(); real(self);
+}
+void _ZN15QGuiApplicationD2Ev(void *self) {
+    static void (*real)(void *);
+    if (!real) real = dlsym(RTLD_NEXT, "_ZN15QGuiApplicationD2Ev");
+    screen_closing(); real(self);
+}
+
+static void (*app_handler[2])(int);                    /* the app's handlers for SIGTERM, SIGINT */
+static void before_app_handler(int sig) {
+    if (fb) screen_closing();
+    app_handler[sig == SIGINT](sig);
+}
+void (*signal(int sig, void (*handler)(int)))(int) {
+    static void (*(*real)(int, void (*)(int)))(int);
+    if (!real) real = dlsym(RTLD_NEXT, "signal");
+    if ((sig != SIGTERM && sig != SIGINT) || handler == SIG_DFL || handler == SIG_IGN) return real(sig, handler);
+    void (*previous)(int) = real(sig, before_app_handler);
+    if (previous == before_app_handler) previous = app_handler[sig == SIGINT];
+    app_handler[sig == SIGINT] = handler;
+    return previous;
 }

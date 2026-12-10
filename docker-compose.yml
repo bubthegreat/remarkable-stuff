@@ -17,5 +17,9 @@ services:
       interval: 5s
       start_period: 5m
 
+  sdk:                               # reMarkable's SDK; "make app" runs it, "up" does not
+    build: ./sdk
+    profiles: ["sdk"]
+
 volumes:
   state:

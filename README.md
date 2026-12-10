@@ -11,9 +11,29 @@ make run        # about 2 minutes; prints the URL
 ```
 
 Then open <http://localhost:6080>. A new tablet starts in its setup wizard.
+The page shows the tablet's screen, with the controls listed beside it.
 
-Needs Docker (with `docker compose`) and `make`. Tested on x86-64 Linux and
-WSL2, with firmware 3.29.1.0. Nothing else has been tried.
+Needs Docker (with `docker compose`), `make` and a web browser. Nothing else
+is installed on your machine. Tested on x86-64 Linux and WSL2, with firmware
+3.29.1.0. Nothing else has been tried.
+
+## Running your own app
+
+`make app` builds a CMake project with reMarkable's SDK and runs it on the
+tablet in place of the reader app. The SDK lives in its own container; your
+project folder is mounted into it. For example, with reMarkable's examples:
+
+```
+git clone https://github.com/reMarkable/remarkable-developer-examples
+make app APP=remarkable-developer-examples/hello_remarkable
+```
+
+The first run downloads the SDK (about 400 MB). The build goes to a
+`build-rm` folder in your project. Ctrl-C ends the app and the reader app
+returns. Edit your code and run `make app` again to see the change.
+
+On the tablet, the app runs the way reMarkable's developer docs describe
+(`QT_QUICK_BACKEND=epaper ./app -platform epaper`, reader app stopped).
 
 ## Using it
 
@@ -33,6 +53,7 @@ starts it again.
 | Command           | What it does                                           |
 |-------------------|--------------------------------------------------------|
 | `make run`        | start the tablet; wait until it is ready               |
+| `make app APP=dir`| build the project in `dir` with the SDK and run it     |
 | `make stop`       | power the tablet off cleanly                           |
 | `make shell`      | root shell on the tablet                               |
 | `make logs`       | follow the tablet's console                            |
@@ -82,8 +103,9 @@ from reMarkable's source for 3.29.
 One container (`docker-compose.yml`) runs QEMU. It boots reMarkable's own
 kernel, built from their published source with their Paper Pro configuration,
 on the firmware's root filesystem. The tablet's own systemd starts the reader
-app (`xochitl`). The page at port 6080 is stock noVNC, connected to the
-tablet's screen server.
+app (`xochitl`). The page at port 6080 (`tablet/index.html`) uses stock
+noVNC's library, connected to the tablet's screen server. A second image,
+`sdk/`, holds reMarkable's SDK and is used only by `make app`.
 
 The reader app is not patched. Everything the VM changes is in these places:
 
@@ -92,8 +114,8 @@ The reader app is not patched. Everything the VM changes is in these places:
 | `tablet/kernel/rm-vm.config` | kernel options for QEMU's virtual hardware |
 | `tablet/kernel/virt_orientation.c` | stand-in for the orientation sensor; the app will not start without one |
 | `tablet/rm-vm.dts` | two device-tree nodes the app expects |
-| `tablet/guest/` | files laid over the root filesystem, same paths: `fstab`, a login shell without the developer-mode check, the app's service additions, an SSH service, the key-store setup |
-| `tablet/fbtap.c` | loaded into the app that owns the screen: serves the screen over VNC and creates the virtual touch screen, pen and keyboard |
+| `tablet/guest/` | files laid over the root filesystem, same paths: `fstab`, a login shell without the developer-mode check, the app's service additions, an SSH service, the key-store setup, the `run-app` helper |
+| `tablet/fbtap.c` | loaded into whichever Qt app owns the screen: serves the screen over VNC and creates the virtual touch screen, pen and keyboard |
 | `tablet/entrypoint.sh` | puts the root filesystem together and starts QEMU; lists the tablet services that are switched off, and why |
 
 Two stand-ins deserve a note:

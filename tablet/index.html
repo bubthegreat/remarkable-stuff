@@ -1,4 +1,91 @@
 <!doctype html>
+<!-- The page at http://localhost:6080: the tablet's screen (through stock noVNC's
+     library, served from /usr/share/novnc) with a side panel of controls. -->
+<html lang="en">
 <meta charset="utf-8">
-<title>reMarkable VM</title>
-<meta http-equiv="refresh" content="0; url=vnc.html?autoconnect=1&resize=scale&reconnect=1">
+<title>reMarkable Paper Pro (virtual)</title>
+<style>
+  html, body { height: 100%; margin: 0; }
+  body { display: flex; background: #e9e7e2; color: #1c1c1c;
+         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  #screen { flex: 1; min-width: 0; }
+  aside { width: 270px; box-sizing: border-box; padding: 18px 18px 12px; overflow-y: auto;
+          background: #f7f6f3; border-left: 1px solid #cfccc4; }
+  h1 { font-size: 16px; margin: 0 0 2px; }
+  h2 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: #6b6860;
+       margin: 20px 0 6px; }
+  #status { color: #6b6860; }
+  #status.ok { color: #1f6f43; }
+  table { border-collapse: collapse; width: 100%; }
+  td { padding: 3px 0; vertical-align: top; }
+  td:first-child { width: 108px; color: #45433e; }
+  button { display: block; width: 100%; margin: 0 0 8px; padding: 9px 10px; text-align: left;
+           font: inherit; color: inherit; background: #fff; border: 1px solid #b9b5ab;
+           border-radius: 6px; cursor: pointer; }
+  button:hover { border-color: #1c1c1c; }
+  button small { display: block; color: #6b6860; }
+  code { font: 12px ui-monospace, Consolas, monospace; background: #eceae4; padding: 1px 4px;
+         border-radius: 3px; }
+  p { margin: 6px 0; }
+</style>
+
+<div id="screen"></div>
+
+<aside>
+  <h1>reMarkable Paper Pro</h1>
+  <div id="status">connecting…</div>
+
+  <h2>Tablet buttons</h2>
+  <button id="power">Power button <small>sleep and wake (also F9)</small></button>
+  <button id="shot">Save screenshot <small>downloads a PNG</small></button>
+
+  <h2>Mouse and keyboard</h2>
+  <table>
+    <tr><td>Left button</td><td>finger: tap, swipe</td></tr>
+    <tr><td>Right button</td><td>pen tip: write</td></tr>
+    <tr><td>Middle button</td><td>pen eraser</td></tr>
+    <tr><td>Wheel</td><td>two-finger scroll</td></tr>
+    <tr><td>Keyboard</td><td>typing</td></tr>
+  </table>
+  <p>The tablet sleeps after 20 minutes without input. Press the power button to wake it.</p>
+
+  <h2>From a terminal</h2>
+  <table>
+    <tr><td><code>make shell</code></td><td>root shell on the tablet</td></tr>
+    <tr><td><code>make app APP=dir</code></td><td>build your app with the SDK and run it here</td></tr>
+    <tr><td><code>make stop</code></td><td>power off</td></tr>
+    <tr><td><code>make reset</code></td><td>factory reset</td></tr>
+  </table>
+</aside>
+
+<script type="module">
+  import RFB from './core/rfb.js';
+
+  const F9 = 0xffc6;                        // fbtap turns F9 into the tablet's power button
+  const status = document.getElementById('status');
+  let rfb;
+
+  function connect() {
+    const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
+    rfb = new RFB(document.getElementById('screen'), `${scheme}://${location.host}/websockify`);
+    rfb.scaleViewport = true;
+    rfb.background = '#e9e7e2';
+    rfb.addEventListener('connect', () => { status.textContent = 'connected'; status.className = 'ok'; });
+    rfb.addEventListener('disconnect', () => {   // tablet starting, or the app on screen changed: try again
+      status.textContent = 'waiting for the tablet…'; status.className = '';
+      setTimeout(connect, 2000);
+    });
+  }
+
+  document.getElementById('power').onclick = () => { rfb.sendKey(F9, 'F9'); rfb.focus(); };
+  document.getElementById('shot').onclick = () => {
+    const link = document.createElement('a');
+    link.download = 'remarkable.png';
+    link.href = document.querySelector('#screen canvas').toDataURL('image/png');
+    link.click();
+    rfb.focus();
+  };
+
+  connect();
+</script>
+</html>

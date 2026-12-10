@@ -1,0 +1,17 @@
+#!/bin/bash
+# Build the CMake project mounted at /src for the tablet, as reMarkable's
+# developer docs describe. Output goes to /src/build-rm; the name of the
+# program that was built is written to /src/build-rm/.program.
+set -euo pipefail
+set +u; . /opt/sdk/environment-setup-cortexa53-crypto-remarkable-linux; set -u
+
+cmake -S /src -B /src/build-rm
+cmake --build /src/build-rm
+
+programs=$(find /src/build-rm -maxdepth 1 -type f -perm -u+x -exec sh -c 'file -b "$1" | grep -q "^ELF.*aarch64"' _ {} \; -print)
+if [ "$(echo "$programs" | grep -c .)" != 1 ]; then
+    echo "error: expected one program in build-rm, found: ${programs:-none}" >&2
+    exit 1
+fi
+basename "$programs" > /src/build-rm/.program
+echo "built $(basename "$programs")"
