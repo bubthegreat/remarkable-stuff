@@ -59,12 +59,12 @@ add_guest_files() {
 qemu() {    # $1: machine option suffix; rest: extra arguments
     machine=virt$1; shift
     # Services switched off: they need hardware the VM does not have (encrypted
-    # /home and swap, the secure key store, the factory partition, USB), ask
-    # first-boot questions on the console, put the whole machine to sleep, sync
-    # with the cloud, or react to failures by entering emergency mode.
+    # /home and swap, the secure key store, the factory partition, USB, the pen
+    # radio), ask first-boot questions on the console, put the whole machine to
+    # sleep, sync with the cloud, or react to failures by entering emergency mode.
     masked="systemd-firstboot.service homecryptor.service swapcryptor.service dm-persist-create.service
             growpart-home.service growfs-home.service tee-supplicant.service keystore.service
-            usb-ether-once.service slumber-metrics.service
+            usb-ether-once.service marker-manager.service slumber-metrics.service
             remarkable-enable-slumber.service remarkable-enable-slumber.timer rm-sanity.service rm-sanity.timer
             rm-sync.service remarkable-fail.service rm-emergency.service"
     # noload: mount root without its journal; an image copied from a tablet has

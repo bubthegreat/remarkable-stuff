@@ -6,7 +6,7 @@ write with the pen, type, and log in over SSH.
 
 ```
 git clone <this repo> && cd remarkable-vm
-make setup      # about 10 minutes the first time
+make setup      # about 5 minutes the first time
 make run        # about 2 minutes; prints the URL
 ```
 

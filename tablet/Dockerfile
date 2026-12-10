@@ -54,8 +54,8 @@ COPY --from=build /fbtap.so /vm/guest/opt/rm-vm/fbtap.so
 COPY --from=build /softhsm/usr/bin/softhsm2-util /vm/guest/opt/rm-vm/softhsm2-util
 COPY --from=build /softhsm/usr/lib/softhsm/libsofthsm2.so /vm/guest/usr/lib/libckteec.so.0.1.0
 COPY entrypoint.sh /vm/entrypoint.sh
-COPY guest.sh /usr/local/bin/guest
-COPY rfb.py /usr/local/bin/rfb
+# guest: run a command on the tablet; rfb: scripted input, screenshots, self-test
+COPY bin/ /usr/local/bin/
 
 EXPOSE 22 5901
 ENTRYPOINT ["/vm/entrypoint.sh"]
