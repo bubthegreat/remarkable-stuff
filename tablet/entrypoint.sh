@@ -108,6 +108,9 @@ run() {
     dtc -q -@ -O dtb -o /tmp/rm-vm.dtbo /vm/rm-vm.dts
     fdtoverlay -i /tmp/virt.dtb -o /tmp/rm-vm.dtb /tmp/rm-vm.dtbo
 
+    # browser viewer: noVNC on port 6080, bridged to the tablet's screen server
+    websockify --web /usr/share/novnc 6080 127.0.0.1:5901 >/dev/null 2>&1 &
+
     rm -f /tmp/ready
     qemu "" -dtb /tmp/rm-vm.dtb &
     pid=$!

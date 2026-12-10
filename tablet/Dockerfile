@@ -44,6 +44,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
         qemu-system-arm device-tree-compiler e2fsprogs openssh-client python3 \
         ca-certificates cpio curl \
+        novnc websockify \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=build /linux/arch/arm64/boot/Image /vm/Image
@@ -54,8 +55,10 @@ COPY --from=build /fbtap.so /vm/guest/opt/rm-vm/fbtap.so
 COPY --from=build /softhsm/usr/bin/softhsm2-util /vm/guest/opt/rm-vm/softhsm2-util
 COPY --from=build /softhsm/usr/lib/softhsm/libsofthsm2.so /vm/guest/usr/lib/libckteec.so.0.1.0
 COPY entrypoint.sh /vm/entrypoint.sh
+# the page at http://localhost:6080: stock noVNC, opened straight on the tablet's screen
+COPY index.html /usr/share/novnc/index.html
 # guest: run a command on the tablet; rfb: scripted input, screenshots, self-test
 COPY bin/ /usr/local/bin/
 
-EXPOSE 22 5901
+EXPOSE 22 6080
 ENTRYPOINT ["/vm/entrypoint.sh"]

@@ -1,7 +1,9 @@
 /* fbtap: show and drive the reMarkable reader app (xochitl) over VNC.
  *
- * Loaded into the app with LD_PRELOAD. Nothing in the app is patched; it draws
- * and reads input exactly as on the tablet.
+ * Loaded into every program on the tablet through /etc/ld.so.preload, and
+ * active only in Qt programs that draw to the e-paper screen: the reader app,
+ * or your own app while the reader app is stopped. Nothing is patched; apps
+ * draw and read input exactly as on the tablet.
  *
  * Screen. The app paints every screen into an in-memory 32-bit image and then
  * turns it into e-paper drive signals. fbtap hooks the QImage constructor to
@@ -602,20 +604,10 @@ static void start(void) {
     pthread_create(&t, &at, server, 0);
 }
 
-static int is_reader_app(void) {
-    static int v = -1;
-    if (v < 0) {
-        char exe[256]; ssize_t n = readlink("/proc/self/exe", exe, sizeof exe - 1);
-        exe[n > 0 ? n : 0] = 0;
-        const char *b = strrchr(exe, '/');
-        v = !strcmp(b ? b + 1 : exe, "xochitl");
-    }
-    return v;
-}
-
-/* Create the virtual input devices before the app scans for input hardware. */
+/* Create the virtual input devices before a Qt GUI program scans for input
+ * hardware. Any other program is left alone. */
 __attribute__((constructor)) static void fbtap_init(void) {
-    if (is_reader_app()) uinput_setup_all();
+    if (dlsym(RTLD_DEFAULT, "_ZN15QGuiApplicationC1ERiPPci")) uinput_setup_all();   /* QGuiApplication's constructor */
 }
 
 /* QImage::QImage(uchar *data, int w, int h, qsizetype bytesPerLine, Format, cleanup, cleanupInfo) */
@@ -623,12 +615,11 @@ void _ZN6QImageC1EPhiixNS_6FormatEPFvPvES2_(void *self, unsigned char *data, int
     static void (*real)(void *, unsigned char *, int, int, long long, int, void *, void *);
     if (!real) real = dlsym(RTLD_NEXT, "_ZN6QImageC1EPhiixNS_6FormatEPFvPvES2_");
     real(self, data, w, h, bpl, fmt, cf, ci);
-    /* Format 4 = QImage::Format_RGB32. The app wraps its screen memory once. */
+    /* Format 4 = QImage::Format_RGB32. The e-paper screen is the one large image
+     * of that format that wraps existing memory; an app creates it once. */
     if (!fb && data && fmt == 4 && w >= 1000 && h >= 1000 && bpl >= (long long)w * 4) {
-        if (is_reader_app()) {
-            fb = data; fbw = w; fbh = h; fbbpl = bpl;
-            logf_("framebuffer found: %dx%d stride %lld at %p\n", w, h, bpl, (void *)data);
-            pthread_once(&once, start);
-        }
+        fb = data; fbw = w; fbh = h; fbbpl = bpl;
+        logf_("framebuffer found: %dx%d stride %lld at %p\n", w, h, bpl, (void *)data);
+        pthread_once(&once, start);
     }
 }

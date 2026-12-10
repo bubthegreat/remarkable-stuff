@@ -32,7 +32,7 @@ starts it again.
 
 | Command           | What it does                                           |
 |-------------------|--------------------------------------------------------|
-| `make run`        | start the tablet and the viewer; wait until it is ready |
+| `make run`        | start the tablet; wait until it is ready               |
 | `make stop`       | power the tablet off cleanly                           |
 | `make shell`      | root shell on the tablet                               |
 | `make logs`       | follow the tablet's console                            |
@@ -79,12 +79,11 @@ from reMarkable's source for 3.29.
 
 ## How it works
 
-Two containers, defined in `docker-compose.yml`:
-
-- **tablet** runs QEMU. It boots reMarkable's own kernel, built from their
-  published source with their Paper Pro configuration, on the firmware's root
-  filesystem. The tablet's own systemd starts the reader app (`xochitl`).
-- **viewer** is stock noVNC. It connects to the tablet's screen server.
+One container (`docker-compose.yml`) runs QEMU. It boots reMarkable's own
+kernel, built from their published source with their Paper Pro configuration,
+on the firmware's root filesystem. The tablet's own systemd starts the reader
+app (`xochitl`). The page at port 6080 is stock noVNC, connected to the
+tablet's screen server.
 
 The reader app is not patched. Everything the VM changes is in these places:
 
@@ -94,7 +93,7 @@ The reader app is not patched. Everything the VM changes is in these places:
 | `tablet/kernel/virt_orientation.c` | stand-in for the orientation sensor; the app will not start without one |
 | `tablet/rm-vm.dts` | two device-tree nodes the app expects |
 | `tablet/guest/` | files laid over the root filesystem, same paths: `fstab`, a login shell without the developer-mode check, the app's service additions, an SSH service, the key-store setup |
-| `tablet/fbtap.c` | loaded into the app: serves its screen over VNC and creates the virtual touch screen, pen and keyboard |
+| `tablet/fbtap.c` | loaded into the app that owns the screen: serves the screen over VNC and creates the virtual touch screen, pen and keyboard |
 | `tablet/entrypoint.sh` | puts the root filesystem together and starts QEMU; lists the tablet services that are switched off, and why |
 
 Two stand-ins deserve a note:
