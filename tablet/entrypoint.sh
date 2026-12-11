@@ -14,10 +14,6 @@ VERSION=3.29.1.0
 UPDATE_URL=https://remarkable-software.s3.us-east-2.amazonaws.com/remarkable-production-image-$VERSION-ferrari-public.swu
 UPDATE_SHA256=b94772f860ba8273a35b0dea24d1b74c28b6e8af718f7767c7417687721e2401
 
-# The simulated Wi-Fi network the tablet is on (see guest/opt/rm-vm/wifi-ap).
-WIFI_SSID=${WIFI_SSID:-reMarkable-VM}
-WIFI_PASSWORD=${WIFI_PASSWORD:-}            # empty = open network
-
 die() { echo "error: $*" >&2; exit 1; }
 
 import() {
@@ -92,11 +88,6 @@ qemu() {    # $1: machine option suffix; rest: extra arguments
 
 run() {
     [ -f $FIRMWARE ] || die "no firmware yet; run: make setup"
-
-    # hand the Wi-Fi network's name and password to the tablet
-    case "$WIFI_SSID$WIFI_PASSWORD" in *[\'\"\\]*) die "WIFI_SSID and WIFI_PASSWORD cannot contain quotes or backslashes" ;; esac
-    [ -z "$WIFI_PASSWORD" ] || [ ${#WIFI_PASSWORD} -ge 8 ] || die "WIFI_PASSWORD needs at least 8 characters"
-    printf "WIFI_SSID='%s'\nWIFI_PASSWORD='%s'\n" "$WIFI_SSID" "$WIFI_PASSWORD" > /vm/guest/opt/rm-vm/wifi.env
 
     # root filesystem = firmware + guest files; rebuilt on every start, never written by the tablet
     cp $FIRMWARE /tmp/root.img

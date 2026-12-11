@@ -11,9 +11,6 @@ services:
     ports:
       - "127.0.0.1:6080:6080"        # the screen: http://localhost:6080
       - "127.0.0.1:2222:22"          # SSH into the tablet
-    environment:                     # the simulated Wi-Fi network; set these in a .env file
-      - WIFI_SSID                    # to mimic your own (default: reMarkable-VM)
-      - WIFI_PASSWORD                # (default: none, an open network)
     stop_grace_period: 60s           # time for the tablet to power off cleanly
     healthcheck:                     # healthy = the reader app has drawn its first screen
       test: ["CMD", "test", "-e", "/tmp/ready"]

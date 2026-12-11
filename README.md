@@ -83,23 +83,11 @@ docker compose exec -T tablet rfb --help
 
 ## Wi-Fi and the cloud
 
-The reader app only goes online over Wi-Fi, so the VM simulates one network
-and connects the tablet to it (Settings > Wi-Fi shows it). Traffic reaches the
-internet through Docker; your machine needs no Wi-Fi. With that, Settings >
+The reader app only goes online over Wi-Fi, so the VM simulates one: the
+tablet is connected to a network called "reMarkable-VM" (Settings > Wi-Fi
+shows it). Traffic reaches the internet through Docker. With that, Settings >
 General > Account offers pairing with a reMarkable account, and the tablet's
 cloud-sync service runs. Pairing itself has not been tried.
-
-The network is open and called "reMarkable-VM". To mimic your own network,
-put its name and password in a file called `.env` next to `docker-compose.yml`
-(git ignores it), then `make stop` and `make run`:
-
-```
-WIFI_SSID=my-network
-WIFI_PASSWORD=my-password
-```
-
-To go through the tablet's own join screen instead, forget the network in
-Settings > Wi-Fi and use "Join other network" there.
 
 ## Firmware
 
@@ -151,7 +139,7 @@ Two stand-ins deserve a note:
 - The CPU is emulated in software: an x86 host cannot run ARM code natively.
   The VM has 4 cores like the tablet, but timing is not the tablet's.
 - No battery (shows 0%) or front light. Wi-Fi is one simulated network; the
-  tablet's list of networks to pick from stays empty.
+  tablet's list of other networks stays empty.
 - Pen pressure and tilt are fixed values. Touch is one finger, plus the
   wheel's two-finger scroll.
 - Pairing with a reMarkable account has not been tried. The VM has no factory
