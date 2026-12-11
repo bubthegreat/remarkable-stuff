@@ -43,7 +43,7 @@ app:
 	@test -d "$(APP)" || { echo "usage: make app APP=path/to/cmake/project"; exit 1; }
 	$(DC) run --rm --user $$(id -u):$$(id -g) -v "$(abspath $(APP))":/src sdk
 	@program=$$(cat "$(APP)/build-rm/.program") && \
-	  $(DC) exec -T tablet guest "cat > /home/root/$$program && chmod +x /home/root/$$program" < "$(APP)/build-rm/$$program" && \
+	  $(DC) exec -T tablet guest "cat > /home/root/$$program.new && chmod +x /home/root/$$program.new && mv -f /home/root/$$program.new /home/root/$$program" < "$(APP)/build-rm/$$program" && \
 	  echo "running $$program on the tablet; Ctrl-C to stop" && \
 	  $(DC) exec tablet guest /opt/rm-vm/run-app /home/root/$$program
 
