@@ -1,0 +1,62 @@
+# diagrams: draw.io on the tablet
+
+An endless canvas for diagrams on a reMarkable Paper Pro: real shapes, draw.io's AWS icons, connectors that stay
+attached, and handwriting that belongs to the shape you write it on. It opens and saves draw.io files (`.drawio`),
+and nothing else.
+
+## Status
+
+Firmware 3.29.1.0. Tested in a virtual tablet ([`vm/`](../vm)); installed and started on a real one on 2026-12-17. Still to be
+judged there: how fast the
+marker feels, how the colours and the e-paper refresh look, pinch to zoom, and sleep while the app is open.
+
+## Using it
+
+| | |
+|---|---|
+| **Finger** | tap to select, drag to move, drag a corner to resize, drag the empty canvas to pan, pinch to zoom |
+| **Marker** | writes on the shape under it, on a connector, or on the canvas |
+| **Sketch** | draw a rough box, circle, triangle, diamond or parallelogram, in one or more strokes, and it becomes a neat one. A line from shape to shape becomes a connector, and a box around shapes becomes a group. While writing, hold the marker still at the end of a drawing for the same |
+| **Eraser** | the marker's other end, or **Erase**: rub writing away. Cross a connector, or a shape from outside, to delete it. Who starts inside a shape erases only the writing there. Groups are never erased this way |
+| **Shapes** | choose or search, then tap for the usual size or drag to draw it |
+| **Side bar** | below the tools are the shapes you pinned or used last. Hold one to pin it. The arrows at the bottom move the bar to the other side |
+| **Blue arrows** | drag one from a selected shape to another shape to connect them. The connector leaves from that side. Drop it near a side of the other shape to end there, or on its middle to let the app choose |
+| **Bar for what is selected** | colours, covering or see-through, all the way to the front, one step forward, one step backward, all the way to the back. A step goes past the next thing that overlaps |
+| **Grid** | shows the steps that shapes snap to; every fifth line is stronger. The file remembers it |
+| **Fit** | shows everything, as large as it goes |
+| **Double tap** a shape | zooms in on it; everything you write then belongs to that shape |
+
+Shapes that you drop in a VPC, subnet or other group belong to it and move along with it. Hold a group by its
+border or title. Diagrams save themselves. They are in `/home/root/diagrams` on the tablet.
+
+## On a tablet
+
+Needs developer mode and [`notelinks/`](../notelinks), which sets up xovi and safe restarts of the reader.
+
+    make build                          # the app (Docker, and the SDK image: "make setup" in ../vm)
+    tablet/tablet.sh install            # copies files to /home; loads nothing
+    tablet/tablet.sh start              # restarts the reader with "Diagrams" in its side menu
+    tablet/tablet.sh push my.drawio     # copy diagrams to the tablet
+    tablet/tablet.sh pull               # and back, to ./diagrams
+
+A restart of the tablet brings back the stock reader without the menu entry; run `start` again. To remove the app,
+delete `/home/root/diagrams-app`, and in `/home/root/xovi` the files `exthome/qt-resource-rebuilder/diagrams.qmd`
+and `scripts/post-start/60-diagrams.sh`. The diagrams stay.
+
+## Limits
+
+- Shapes from other draw.io libraries (Azure, floor plans, mock-ups, …) show as a box with their name. They are kept
+  as they are in the file.
+- Connectors take their route by the same rules as draw.io's, but not always the same one. What they are attached to is exact.
+- No editing of a connector's corners, no new pages, portrait only, one ink colour.
+
+## Parts
+
+`src/` is the app (C++ and Qt Quick, with `qml/`), `tools/` makes the shape library, `patch/` and `tablet/` are the
+menu entry and the scripts for the tablet. [How it works and why](docs/design.md).
+
+## Licences
+
+`make assets` downloads draw.io's shape libraries; they are not in this repository. Their terms: Apache 2.0, except
+that the icons may not be used in Atlassian products or sold through Atlassian's marketplace. The AWS icons are
+Amazon's, meant for architecture diagrams.

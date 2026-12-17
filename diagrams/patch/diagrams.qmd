@@ -1,0 +1,23 @@
+VERSION 3.29.1.0
+
+; "Diagrams" in the reader's side menu. It asks tablet/watch.sh to open the app.
+AFFECT /qml/device/view/navigator/Sidebar.qml
+    TRAVERSE FocusScope#root > ColumnLayout#filterColumn
+        LOCATE BEFORE Common.Background#spacer
+        INSERT {
+            ArkControls.SidebarItem {
+                id: diagramsApp
+                objectName: "diagramsApp"
+                text: "Diagrams"
+                iconSource: "qrc:/ark/icons/grid"
+                Layout.preferredWidth: parent.width
+                onClicked: {
+                    root.toggle();
+                    const r = new XMLHttpRequest();
+                    r.open("PUT", "file:///run/diagrams/open");
+                    r.send(Date.now() + "\n");
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
