@@ -1,0 +1,13 @@
+# Nothing from the tablet, the account or the firmware belongs in this repository (see AGENTS.md)
+*.secret
+*.img
+*.img.gz
+*.rm
+*.eink
+device_token*
+client_secret*.json
+drive_token.json
+manifest.json
+.venv/
+__pycache__/
+.pytest_cache/
