@@ -66,3 +66,23 @@ The panel shows a new frame every 11.8 ms, and takes about 330 ms to turn a spot
 
 1.5 seconds after a change, and when the app closes. The file as it was before the session goes to `.backup`. If
 the file was changed by someone else meanwhile, the app saves under a new name.
+
+## Into the reader's library
+
+`src/bookshelf.cpp`, run by `tablet/to-library.sh` after the app has ended and before the reader starts. The reader
+must be stopped: it does not expect anyone else to write in its library, and its sync service stops with it.
+
+- A separate run of the app (`--to-library`, no screen), not part of the app's own exit, so that a crash there costs
+  no diagram. Killed after 30 seconds; the reader starts after 40 at most, whatever happens.
+- Which PDF belongs to which diagram is in `.library.json` next to the diagrams. The entry is written before the
+  files, and the PDF's `.metadata` last: a stop halfway leaves no second document, and the reader sees nothing
+  until it is complete.
+- A new document gets the `.content` that the reader would write on first opening it. Without it the reader shows
+  "Page 1 of 0" and no cover until it is opened.
+- Changing a PDF keeps its pages' ids, so handwriting stays. `lastModified` changes, which makes the cloud take the
+  new PDF.
+- The reader draws a cover only where there is none, so the old cover is moved out of the library.
+- Page size: as large as the diagram at 100 units to the inch, the size the app shows at 100 %, but never smaller
+  than the screen. A small diagram is not blown up.
+- Considered: writing the library while the reader runs (it does not notice), and a separate document per version
+  (handwriting and the place in the library would be lost each time).

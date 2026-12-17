@@ -1,4 +1,5 @@
 #include "library.h"
+#include "bookshelf.h"
 #include "document.h"
 #include "epaper.h"
 #include "shapes.h"
@@ -205,6 +206,7 @@ QString Files::rename(const QString &path, const QString &name) {
     if (clean == f.completeBaseName()) return path;
     const QString to = freeName(clean, f.suffix());
     if (!QFile::rename(path, to)) return {};
+    Bookshelf::renamed(path, to);
     emit changed();
     return to;
 }
@@ -217,6 +219,7 @@ QString Files::copy(const QString &path) {
 }
 void Files::trash(const QString &path) {
     QDir().mkpath(folder() + "/.trash");
-    QFile::rename(path, folder() + "/.trash/" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss ") + QFileInfo(path).fileName());
+    if (QFile::rename(path, folder() + "/.trash/" + QDateTime::currentDateTime().toString("yyyyMMdd-HHmmss ") + QFileInfo(path).fileName()))
+        Bookshelf::forget(path);                               // its PDF stays in the library
     emit changed();
 }

@@ -1,6 +1,6 @@
 # Guidance for agents
 
-Four projects for one person's reMarkable Paper Pro: `vm`, `notelinks`, `diagrams`, `sync`. Read the README of the
+Projects for one person's reMarkable Paper Pro: `vm`, `setup`, `notelinks`, `diagrams`, `sync`. Read the README of the
 folder you work in, and `docs/design.md` where there is one, before you change something.
 
 ## Rules for the real tablet
@@ -13,12 +13,13 @@ It is somebody's daily notebook, with documents that exist nowhere else.
    Stopped halfway, the key store hangs and every later start crashes with `Pkcs11(DeviceError, Initialize)` until the
    tablet reboots. This happened. The VM cannot show it, because its key store is software.
 3. **The reader may start 4 times in 10 minutes** (5 with our scripts). One more, or a failure while it stops, means
-   emergency mode and a reboot. Stop and start it only through `notelinks/xovi/10-planned-restart.sh` and
+   emergency mode and a reboot. Stop and start it only through `setup/on-tablet/10-planned-restart.sh` and
    `10-planned-restart-done.sh`, as `diagrams/tablet/open.sh` does. They take care of rules 2 and 3.
 4. **Check that nobody is using it** before you take over the screen, and say so first.
 5. Only look at what you need. Do not print names or contents of documents, tokens, Wi-Fi details or the root
    password, and never put them in the repository, a log or a message.
-6. Deleting is for the owner. The tablet scripts contain no `rm` on purpose.
+6. Deleting is for the owner. The scripts of the add-ons contain no `rm` on purpose; only the uninstall scripts
+   remove what their own install put there.
 
 A VM that is paired with the account is one of the owner's devices: what changes there changes everywhere.
 
@@ -35,9 +36,13 @@ A VM that is paired with the account is one of the owner's devices: what changes
 | | Build | Test | Try it |
 |---|---|---|---|
 | `vm` | `make setup` | `make test` (a running VM) | `make run`, screenshots with `rfb`, see its README |
-| `notelinks` | `make kit` | `make test` | `TABLET='docker exec -i CONTAINER guest' ANY_MODEL=1 tablet/tablet.sh …` |
+| `setup` | `make` (the throwaway VM) | `make test` | `TABLET='docker exec -i CONTAINER guest' ANY_MODEL=1 ./tablet.sh …` |
+| `notelinks` | `make build` | `make test` | `TABLET='docker exec -i CONTAINER guest' ANY_MODEL=1 tablet/tablet.sh …` |
 | `diagrams` | `make build` | `make test` | the same `TABLET=…`, then `tablet/tablet.sh open` |
 | `sync` | `uv sync --dev` | `uv run pytest` | `--dry-run` first; `sync`, `sync-up` and `watch` write to the owner's account |
+
+A new dependency on this computer goes into `setup/need.sh`; one on the tablet into `setup/connect.sh` and the base
+(`BASE` there and in `on-tablet/install.sh`), so that a missing one is named instead of failing further on.
 
 Python always through `uv`. The VM is an emulated CPU: use it for behaviour, never for speed.
 

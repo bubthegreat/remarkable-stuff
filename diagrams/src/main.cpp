@@ -1,3 +1,5 @@
+#include "bookshelf.h"
+#include "library.h"
 #include "shapes.h"
 #include "trace.h"
 #include <QFile>
@@ -5,12 +7,25 @@
 #include <QQmlApplicationEngine>
 #include <QSocketNotifier>
 #include <csignal>
+#include <cstdio>
+#include <cstring>
 #include <sys/eventfd.h>
 #include <unistd.h>
 
 static int stopEvent = -1;
 
+// diagrams --to-library FOLDER [NAME...]: puts the diagrams that changed into the reader's library, without a screen
+static int toLibrary(int argc, char *argv[]) {
+    qputenv("QT_QPA_PLATFORM", "offscreen");                   // for the fonts
+    QGuiApplication app(argc, argv);
+    if (QFile f(":/assets/stencils.json"); f.open(QFile::ReadOnly)) Stencils::load(f.readAll());
+    const auto r = Bookshelf::fill(Files::folder(), app.arguments().value(2), app.arguments().mid(3));
+    printf("library: %d written, %d unchanged, %d left alone, %d failed\n", r.written, r.unchanged, r.leftAlone, int(r.failed.size()));
+    return r.failed.isEmpty() ? 0 : 1;
+}
+
 int main(int argc, char *argv[]) {
+    if (argc > 2 && !std::strcmp(argv[1], "--to-library")) return toLibrary(argc, argv);
     // Qt waits 5 ms before every frame in case more comes. Ink cannot spare them.
     if (!qEnvironmentVariableIsSet("QT_QPA_UPDATE_IDLE_TIME")) qputenv("QT_QPA_UPDATE_IDLE_TIME", "0");
     QGuiApplication app(argc, argv);

@@ -18,14 +18,13 @@ Firmware 3.29.1.0. The first version (PDFs, with a box around the phrase) was tr
 
 ## Use
 
-The tablet must be in developer mode, awake, on Wi-Fi, and reachable as `ssh remarkable`.
+Needs the base from [`setup/`](../setup) on the tablet; that README also says how to connect it.
 
-    make kit                        # build everything the tablet needs (Docker, plus the virtual tablet for the index)
-    tablet/tablet.sh check          # read-only: right model, firmware and reader app?
-    tablet/tablet.sh install        # copies files to /home; loads nothing
-    tablet/tablet.sh start          # restarts the reader with "Add note"; goes back to stock if it crashes
-    tablet/tablet.sh stop           # stock reader again
-    tablet/tablet.sh uninstall      # removes it all
+    make build                      # the helper (Docker)
+    tablet/tablet.sh install        # copies it to /home; loads nothing. Stops if the base is missing
+    ../setup/tablet.sh start        # restarts the reader with "Add note"; goes back to stock if it crashes
+    ../setup/tablet.sh stop         # stock reader again
+    tablet/tablet.sh uninstall      # removes notelinks; the base stays
 
 A restart of the tablet always brings back the stock reader; run `start` again for "Add note". Nothing is
 written outside `/home`, apart from settings in memory that a restart clears.
@@ -41,8 +40,7 @@ If the tablet ever does not respond: hold the power button until it turns off, t
 |---|---|
 | `patch/` | The reader patch: the menu entry, then close, ask the helper, reopen, jump to the note; the same for deleting |
 | `helper/` | A small C program on MuPDF that adds the page and the links, and removes the links |
-| `tablet/` | Puts it on a tablet, starts it under watch, and takes it off again |
-| `xovi/` | Starts the helper with xovi, and makes planned reader restarts safe (see the comments there) |
+| `tablet/` | Puts it on a tablet and takes it off again; starts the helper whenever the reader starts with xovi |
 
 [How it works and why](docs/design.md)
 

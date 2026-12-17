@@ -4,7 +4,7 @@
 # uses those up before this script can act. So the limit is higher while the trial lasts. The setting is
 # in /run: a restart of the tablet removes it too.
 X=/home/root/xovi
-LIMIT=/run/systemd/system/xochitl.service.d/zzzz-notelinks-trial.conf
+LIMIT=/run/systemd/system/xochitl.service.d/zzzz-start-watched.conf
 mkdir -p "$(dirname $LIMIT)"
 printf '[Unit]\nStartLimitBurst=100\n' > $LIMIT
 
@@ -21,7 +21,7 @@ done
 rm -f $LIMIT
 systemctl reset-failed xochitl.service
 systemctl daemon-reload
-if [ -n "$ok" ]; then echo "OK: the reader is up with Add note"; exit 0; fi
+if [ -n "$ok" ]; then echo "OK: the reader is up with its add-ons"; exit 0; fi
 sleep 5
 echo "FAILED: the reader crashed; back to the stock reader ($(systemctl is-active xochitl))"
 exit 1

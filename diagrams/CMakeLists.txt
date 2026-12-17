@@ -10,7 +10,7 @@ find_package(Qt6 REQUIRED COMPONENTS Quick)
 find_package(ZLIB REQUIRED)
 qt_standard_project_setup(REQUIRES 6.5)
 
-set(core src/xml.cpp src/style.cpp src/shapes.cpp src/route.cpp src/document.cpp src/sketch.cpp)
+set(core src/xml.cpp src/style.cpp src/shapes.cpp src/route.cpp src/document.cpp src/sketch.cpp src/picture.cpp src/bookshelf.cpp)
 set(app src/epaper.cpp src/epaper.h src/trace.cpp src/trace.h src/canvas.cpp src/canvas.h src/library.cpp src/library.h src/pen.cpp src/pen.h)
 
 qt_add_executable(diagrams src/main.cpp ${core})

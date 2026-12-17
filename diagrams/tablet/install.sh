@@ -3,12 +3,11 @@
 set -e
 cd "$(dirname "$0")"
 X=/home/root/xovi A=/home/root/diagrams-app
-for f in start scripts/pre-start/10-planned-restart.sh scripts/post-start/10-planned-restart-done.sh; do
-    [ -x $X/$f ] || { echo "install notelinks first: it sets up xovi ($X/$f is missing)"; exit 1; }
-done
+[ -e $X/base ] || { echo "The base is missing: see setup/README.md"; exit 1; }
 put() { cp "$2" "$3.new"; chmod "$1" "$3.new"; mv "$3.new" "$3"; }
 mkdir -p /home/root/diagrams
 put 755 diagrams $A/diagrams
+put 755 to-library.sh $A/to-library.sh
 put 755 open.sh $A/open.sh
 put 644 diagrams.qmd $X/exthome/qt-resource-rebuilder/diagrams.qmd
 put 755 watch.sh $X/scripts/post-start/60-diagrams.sh

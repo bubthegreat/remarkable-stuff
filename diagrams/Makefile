@@ -7,9 +7,12 @@ RUN = docker run --rm --user $$(id -u):$$(id -g) -v "$(CURDIR)":/src
 
 assets: assets/shapes.json
 assets/shapes.json: tools/make-assets.mjs tools/general.json
+	@../setup/need.sh node
 	node tools/make-assets.mjs
 build: assets
+	@../setup/need.sh docker sdk
 	$(RUN) $(SDK)
 test: assets
+	@../setup/need.sh docker
 	docker build -q -t remarkable-diagrams-test tests
 	$(RUN) -e HOME=/tmp -e LC_ALL=C.UTF-8 remarkable-diagrams-test sh -c 'cmake -S /src -B /src/build-test -G Ninja -DTESTS=ON > /dev/null && cmake --build /src/build-test && /src/build-test/diagrams_test'

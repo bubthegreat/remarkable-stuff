@@ -1,6 +1,7 @@
 #include "canvas.h"
 #include "epaper.h"
 #include "library.h"
+#include "picture.h"
 #include "shapes.h"
 #include "sketch.h"
 #include "trace.h"
@@ -261,26 +262,7 @@ void Canvas::render(const QRectF &area) {
     p.translate(m_pan); p.scale(m_zoom, m_zoom);
     const QRectF page(toPage(dirty.topLeft()), dirty.size() / m_zoom);
     if (m_doc.grid()) drawGrid(p, page);
-    for (const Cell &c : m_doc.cells()) {
-        if (!c.visible || !(c.vertex || c.edge)) continue;
-        const double turn = c.vertex ? c.style->number("rotation", 0) : 0;
-        const double reach = 12 + c.style->number("strokeWidth", 1) + (turn ? std::hypot(c.rect.width(), c.rect.height()) / 2 : 0);
-        const QRectF box = c.rect.adjusted(-reach, -reach, reach, reach);
-        const bool near = box.right() > page.left() && box.left() < page.right() && box.bottom() > page.top() && box.top() < page.bottom();
-        if (c.edge) {
-            if (near) paintConnector(p, *c.style, c.route);
-            if (!c.label.isEmpty()) {
-                auto g = c.node->child(u"mxGeometry");
-                QPointF at = pointOnRoute(c.route, g ? g->number(u"x") : 0, g ? g->number(u"y") : 0);
-                if (g) for (auto &o : g->children) if (o->attr(u"as") == u"offset") at += QPointF(o->number(u"x"), o->number(u"y"));
-                const QString text = c.style->has("labelBackgroundColor") ? c.styleText : c.styleText + ";labelBackgroundColor=#ffffff;";
-                paintLabel(p, *Style::of(c.style->has("fontSize") ? text : text + ";fontSize=11;", true), QRectF(at, QSizeF()), c.label);
-            }
-            continue;
-        }
-        if (near && !(c.styleText.startsWith("edgeLabel") || c.rect.isEmpty())) paintShape(p, *c.style, c.rect);
-        if (!c.label.isEmpty() && box.adjusted(-200, -200, 200, 200).intersects(page)) paintLabel(p, *c.style, c.rect, c.label);
-    }
+    paintCells(p, m_doc, page);
     Strokes waiting;                                           // not in the document yet
     for (const Bundle &b : m_pending) waiting += b.strokes;
     for (auto &[owner, stroke] : m_sketch) waiting.append(stroke);

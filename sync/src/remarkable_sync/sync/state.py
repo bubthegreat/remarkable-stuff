@@ -48,6 +48,12 @@ class SyncState:
     tombstones: dict[str, float] = field(default_factory=dict)
     # doc_id -> entry_hash last rendered as an annotated PDF (re-render on change)
     rendered: dict[str, str] = field(default_factory=dict)
+    # doc_id -> payload_hash of the original last written to Drive, so a
+    # document whose PDF changed on the device (a diagram, a note added) is
+    # fetched again instead of being skipped as already present
+    fetched: dict[str, str] = field(default_factory=dict)
+    # rel path -> sha256 of the .drawio last written beside a diagram's PDF
+    drawio: dict[str, str] = field(default_factory=dict)
 
     def is_empty(self) -> bool:
         return not self.pairings and not self.perf_cache
@@ -77,6 +83,8 @@ def _deserialize(raw: dict) -> SyncState:
         pairings={k: Pairing(**v) for k, v in raw.get("pairings", {}).items()},
         tombstones={k: float(v) for k, v in raw.get("tombstones", {}).items()},
         rendered={k: str(v) for k, v in raw.get("rendered", {}).items()},
+        fetched={k: str(v) for k, v in raw.get("fetched", {}).items()},
+        drawio={k: str(v) for k, v in raw.get("drawio", {}).items()},
     )
 
 
@@ -103,6 +111,8 @@ def save_state(state: SyncState, state_dir: Path) -> None:
         "pairings": {k: asdict(v) for k, v in state.pairings.items()},
         "tombstones": state.tombstones,
         "rendered": state.rendered,
+        "fetched": state.fetched,
+        "drawio": state.drawio,
     }
     tmp.write_text(json.dumps(payload, indent=2))
     if primary.exists():

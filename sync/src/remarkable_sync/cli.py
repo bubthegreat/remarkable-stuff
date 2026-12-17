@@ -112,6 +112,10 @@ def _run_down(remarkable, drive, root_id, documents, args, state) -> int:
     log.info("=== pull (device -> Drive) complete ===")
     log.info("uploaded:            %d", stats.uploaded)
     log.info("already present:     %d", stats.already_present)
+    log.info("refreshed:           %d (changed on the device)", stats.refreshed)
+    if stats.kept_drive_edit:
+        log.info("kept Drive edits:    %d (changed on both sides; see the warnings)", stats.kept_drive_edit)
+    log.info("diagrams (.drawio):  %d", stats.drawio)
     log.info("duplicates (skipped):%d", stats.duplicates)
     log.info("name collisions fixed:%d", stats.disambiguated)
     log.info("skipped (folders):   %d", stats.skipped_folders)

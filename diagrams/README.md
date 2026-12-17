@@ -31,11 +31,11 @@ border or title. Diagrams save themselves. They are in `/home/root/diagrams` on 
 
 ## On a tablet
 
-Needs developer mode and [`notelinks/`](../notelinks), which sets up xovi and safe restarts of the reader.
+Needs the base from [`setup/`](../setup) on the tablet; that README also says how to connect it.
 
     make build                          # the app (Docker, and the SDK image: "make setup" in ../vm)
-    tablet/tablet.sh install            # copies files to /home; loads nothing
-    tablet/tablet.sh start              # restarts the reader with "Diagrams" in its side menu
+    tablet/tablet.sh install            # copies files to /home; loads nothing. Stops if the base is missing
+    ../setup/tablet.sh start            # restarts the reader with "Diagrams" in its side menu
     tablet/tablet.sh push my.drawio     # copy diagrams to the tablet
     tablet/tablet.sh pull               # and back, to ./diagrams
 
@@ -43,12 +43,27 @@ A restart of the tablet brings back the stock reader without the menu entry; run
 delete `/home/root/diagrams-app`, and in `/home/root/xovi` the files `exthome/qt-resource-rebuilder/diagrams.qmd`
 and `scripts/post-start/60-diagrams.sh`. The diagrams stay.
 
+## In the reader's library, and in Google Drive
+
+    tablet/tablet.sh library on "Some diagram"     # only these diagrams; without names, all of them
+    tablet/tablet.sh library off
+
+When the app closes, each diagram that changed goes into the folder "Diagrams" of the reader's library, as a PDF
+with one page per page of the diagram. The draw.io file is attached to the PDF. The tablet's cloud sync takes it from
+there, and [`sync/`](../sync) puts the PDF into Google Drive with the `.drawio` beside it.
+
+One way only. The library belongs to you: a PDF you move, rename or write on keeps all that when the diagram changes,
+and one you delete is not made again. A diagram that is renamed in the app keeps its PDF; a copy gets a new one.
+The covers the reader had drawn for a changed PDF go to `/home/root/diagrams/.old-covers`, so that it draws new ones.
+
 ## Limits
 
 - Shapes from other draw.io libraries (Azure, floor plans, mock-ups, …) show as a box with their name. They are kept
   as they are in the file.
 - Connectors take their route by the same rules as draw.io's, but not always the same one. What they are attached to is exact.
 - No editing of a connector's corners, no new pages, portrait only, one ink colour.
+- In the library: handwriting in a PDF stays on its page when the diagram changes, but not on the shape it was next
+  to. If a diagram loses pages, the reader keeps the empty ones.
 
 ## Parts
 

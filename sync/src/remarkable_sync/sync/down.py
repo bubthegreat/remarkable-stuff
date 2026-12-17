@@ -24,6 +24,7 @@ from remarkable_sync.drive.client import MIME_BY_EXT
 from remarkable_sync.drive.filesystem import FilesystemDrive, sanitize_component
 from remarkable_sync.remarkable.tree import Document
 from remarkable_sync.sync.drive_scan import scan_drive
+from remarkable_sync.sync.drawio import write_drawio_beside
 from remarkable_sync.sync.plan import PlannedUpload, plan_uploads
 from remarkable_sync.sync.state import Pairing, SyncState
 from remarkable_sync.sync.targets import target_location
@@ -49,6 +50,9 @@ class SyncStats:
     trashed_moved: int = 0
     trashed_downloaded: int = 0
     trashed_skipped: int = 0
+    refreshed: int = 0  # changed on the device since it was last written to Drive
+    kept_drive_edit: int = 0  # changed on both sides: the Drive copy was kept
+    drawio: int = 0  # diagrams written beside their PDF
 
 
 def sync_down(
@@ -72,6 +76,41 @@ def sync_down(
     lock = threading.Lock()
     state = state if state is not None else SyncState()
     rendered_state = state.rendered
+    on_disk = isinstance(drive, FilesystemDrive)  # refresh and .drawio need a mounted Drive
+
+    def beside(dest_path: str, data: bytes) -> None:
+        """A diagram's .drawio next to its PDF (filesystem only)."""
+        if not on_disk or not dest_path.endswith(".pdf"):
+            return
+        from pathlib import Path as _Path
+        with lock:  # it reads and writes state.drawio
+            if write_drawio_beside(_Path(dest_path), data, state.drawio, _Path(root_folder_id)):
+                stats.drawio += 1
+
+    def stale(doc: Document, filename: str, folder_id: str) -> bool:
+        """True if the Drive copy is an older version of this document, untouched in Drive.
+
+        Only for originals this sync wrote itself (``state.fetched``), so a file
+        that is in Drive for another reason is never overwritten.
+        """
+        if not on_disk:
+            return False
+        from pathlib import Path as _Path
+        rel = _Path(folder_id, sanitize_component(filename)).relative_to(_Path(root_folder_id)).as_posix()
+        with lock:
+            before = state.fetched.get(doc.id)
+            pairing = state.pairings.get(rel)
+            if before is None and pairing is not None and pairing.content_hash == doc.payload_hash:
+                state.fetched[doc.id] = doc.payload_hash  # learnt from a pairing: no need to read the file
+        if before is None or before == doc.payload_hash or doc.id in rendered_state:
+            return False
+        current = hashlib.sha256((_Path(folder_id) / sanitize_component(filename)).read_bytes()).hexdigest()
+        if current != before:
+            with lock:
+                stats.kept_drive_edit += 1
+            log.warning("changed on the device and in Drive; kept the Drive copy: %s", rel)
+            return False
+        return True
 
     # Classify first (cheap, no network); only real originals get an upload plan.
     uploadable: list[Document] = []
@@ -132,6 +171,7 @@ def sync_down(
                 dest_path, _ = drive.upload_bytes(
                     plan.filename, folder_id, data, MIME_BY_EXT["pdf"], skip_existing=False
                 )
+                beside(dest_path, data)
                 # Key the pairing on the actually-written (sanitized) path so it
                 # matches what the push-side scan sees; pair to the device doc so
                 # the replaced content is never pushed back as a "new" file.
@@ -145,7 +185,8 @@ def sync_down(
                 return
             # Check existence BEFORE downloading, so a re-run never re-fetches the
             # whole library (critical for the recurring CronJob).
-            if drive.exists(plan.filename, folder_id):
+            refresh = drive.exists(plan.filename, folder_id)
+            if refresh and not stale(doc, plan.filename, folder_id):
                 with lock:
                     stats.already_present += 1
                 log.info("[%d/%d] already present: %s/%s", i, total, plan.parent_path, plan.filename)
@@ -154,12 +195,22 @@ def sync_down(
             mime = MIME_BY_EXT.get(ext, "application/octet-stream")
             log.info("[%d/%d] downloading %s ...", i, total, doc.path)
             data = remarkable.download_original(doc)
-            _file_id, _uploaded = drive.upload_bytes(
+            dest_path, _uploaded = drive.upload_bytes(
                 plan.filename, folder_id, data, mime, skip_existing=False
             )
+            beside(dest_path, data)
             with lock:
-                stats.uploaded += 1
-            log.info("[%d/%d] wrote %s/%s (%d bytes)", i, total,
+                if refresh:
+                    stats.refreshed += 1
+                else:
+                    stats.uploaded += 1
+                if doc.payload_hash:
+                    state.fetched[doc.id] = doc.payload_hash
+                if on_disk:
+                    # paired to the device doc, so push never sends it back as new
+                    rel_path = _to_rel(root_folder_id, dest_path)
+                    state.pairings[rel_path] = Pairing(hashlib.sha256(data).hexdigest(), doc.id)
+            log.info("[%d/%d] %s %s/%s (%d bytes)", i, total, "refreshed" if refresh else "wrote",
                      plan.parent_path, plan.filename, len(data))
         except Exception as exc:  # noqa: BLE001 - isolate per-document failures
             with lock:

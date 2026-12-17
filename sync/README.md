@@ -29,6 +29,10 @@ sync headlessly, including flattening your handwriting onto PDFs.
   and images → PDF are converted locally first. Never resurrects a file you
   deleted on the device (content-hash tombstones); deletions are quarantined to a
   Drive-side `deleted/` folder.
+- **Diagrams:** a PDF from the tablet's Diagrams app carries its draw.io file; it is
+  written beside the PDF as `.drawio`. A PDF that changes on the device (a diagram,
+  an added note) is fetched again, unless it was changed in Drive too: then the
+  Drive copy is kept.
 - **Live watch:** `watch` runs continuously, cheaply polling for changes and
   syncing only when something actually changed.
 

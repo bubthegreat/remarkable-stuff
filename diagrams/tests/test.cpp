@@ -1,8 +1,13 @@
+#include "bookshelf.h"
 #include "canvas.h"
 #include "document.h"
 #include "library.h"
+#include "picture.h"
 #include "shapes.h"
 #include "sketch.h"
+#include <QJsonDocument>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QRandomGenerator>
 #include <QDirIterator>
 #include <QTemporaryDir>
@@ -21,6 +26,8 @@ static bool same(const Node &a, const Node &b) {
     return true;
 }
 static Document reopened(const Document &d) { Document r; QString e; if (!r.load(d.save(), &e)) qFatal("%s", qPrintable(e)); return r; }
+static QJsonObject json(const QString &path) { QFile f(path); return f.open(QFile::ReadOnly) ? QJsonDocument::fromJson(f.readAll()).object() : QJsonObject(); }
+static void store(const QString &path, const QJsonObject &o) { QFile f(path); if (!f.open(QFile::WriteOnly)) qFatal("cannot write"); f.write(QJsonDocument(o).toJson()); }
 static bool near(QPointF a, QPointF b, double by = .06) { return QLineF(a, b).length() <= by; }
 
 class Test : public QObject {
@@ -537,6 +544,73 @@ private slots:
         QCOMPARE(files.rename(c, "  "), QString());
         files.trash(c); QCOMPARE(files.list().size(), 1);
     }
+
+    // ---- The reader's library
+    void aPdfHasEveryPageAndTheFile() {
+        Document d = Document::blank();
+        d.addShape(box, {0, 0, 100, 100}, "One"); d.addPage(); d.addShape(box, {-3000, 0, 9000, 100}, "Two");
+        const QByteArray file = d.save(), pdf = pdfOf(d, file, "Made up");
+        QVERIFY(pdf.startsWith("%PDF-")); QVERIFY(pdf.trimmed().endsWith("%%EOF"));
+        QCOMPARE(pdf.count("/Type /Page\n"), 2);
+        QVERIFY(pdf.contains("/EmbeddedFiles"));
+    }
+    void libraryFollowsTheDiagrams() {
+        QTemporaryDir dir, lib; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        auto docs = [&] { QHash<QString, QJsonObject> all; for (auto &f : QDir(lib.path()).entryInfoList({"*.metadata"})) all[f.completeBaseName()] = json(f.filePath()); return all; };
+        auto idOf = [&](const QString &name) { const auto all = docs(); for (auto i = all.begin(); i != all.end(); ++i) if (i.value()["visibleName"] == name) return i.key(); return QString(); };
+        auto change = [&](const QString &path) { QFile f(path); if (!f.open(QFile::ReadOnly)) qFatal("no file"); Document d; QString e; d.load(f.readAll(), &e); f.close(); d.addShape(box, {0, 0, 50, 50}, ""); if (!f.open(QFile::WriteOnly)) qFatal("no file"); f.write(d.save()); };
+        auto fill = [&](const QStringList &only = {}) { return Bookshelf::fill(dir.path(), lib.path(), only); };
+        Files files; const QString a = files.rename(files.create(), "Alpha"), b = files.rename(files.create(), "Beta");
+
+        QCOMPARE(fill({"Alpha"}).written, 1); QCOMPARE(docs().size(), 2);      // the folder and one PDF
+        const QString folder = idOf("Diagrams"), alpha = idOf("Alpha"); QCOMPARE(docs()[alpha]["parent"].toString(), folder); QCOMPARE(docs()[folder]["type"].toString(), "CollectionType");
+        auto r = fill(); QCOMPARE(r.written, 1); QCOMPARE(r.unchanged, 1); QCOMPARE(docs().size(), 3);
+        QCOMPARE(fill().unchanged, 2);
+        for (auto &id : docs().keys()) { QVERIFY(!QUuid(id).isNull()); QVERIFY(QFile::exists(lib.filePath(id + ".content"))); }
+        QCOMPARE(json(lib.filePath(alpha + ".content"))["fileType"].toString(), "pdf");
+        QCOMPARE(json(lib.filePath(alpha + ".content"))["pageCount"].toInt(), 1); QCOMPARE(json(lib.filePath(alpha + ".content"))["pages"].toArray().size(), 1);
+
+        // a change goes into the same document; its name and place in the library are the owner's
+        const QString beta = idOf("Beta"); auto m = json(lib.filePath(beta + ".metadata")); m["visibleName"] = "Mine"; m["parent"] = ""; m["pinned"] = true; store(lib.filePath(beta + ".metadata"), m);
+        QVERIFY(QDir().mkpath(lib.filePath(beta + ".thumbnails"))); store(lib.filePath(beta + ".thumbnails/p1.png"), {{"old", 1}});
+        QFile pdf(lib.filePath(beta + ".pdf")); QVERIFY(pdf.open(QFile::ReadOnly)); const QByteArray before = pdf.readAll(); pdf.close();
+        change(b); QCOMPARE(fill().written, 1); QCOMPARE(docs().size(), 3);
+        QVERIFY(pdf.open(QFile::ReadOnly)); QVERIFY(pdf.readAll() != before);
+        QVERIFY(!QFile::exists(lib.filePath(beta + ".thumbnails/p1.png"))); QCOMPARE(json(dir.filePath(".old-covers/" + beta + "/p1.png"))["old"].toInt(), 1);
+        QCOMPARE(docs()[beta]["visibleName"].toString(), "Mine"); QCOMPARE(docs()[beta]["parent"].toString(), ""); QVERIFY(docs()[beta]["pinned"].toBool());
+
+        // renamed in the app: the same document with the new name
+        const QString a2 = files.rename(a, "Alpha two"); QCOMPARE(fill().written, 1); QCOMPARE(idOf("Alpha two"), alpha); QCOMPARE(docs().size(), 3);
+
+        // deleted in the reader: not made again
+        m = docs()[alpha]; m["parent"] = "trash"; store(lib.filePath(alpha + ".metadata"), m);
+        change(a2); r = fill(); QCOMPARE(r.written, 0); QCOMPARE(r.leftAlone, 1);
+        QVERIFY(QFile::remove(lib.filePath(alpha + ".metadata"))); QCOMPARE(fill().leftAlone, 1);
+
+        // moved to the trash in the app: a new diagram of that name does not take over the old PDF
+        files.trash(b); const QString c = files.rename(files.create(), "Beta"); QCOMPARE(QFileInfo(c).fileName(), "Beta.drawio");
+        QCOMPARE(fill().written, 1); QVERIFY(idOf("Beta") != beta); QCOMPARE(docs()[beta]["visibleName"].toString(), "Mine"); QCOMPARE(docs()[idOf("Beta")]["parent"].toString(), folder);
+    }
+    void libraryAfterAStopHalfway() {                          // the document was noted, but is not complete
+        QTemporaryDir dir, lib; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; const QString a = files.rename(files.create(), "Alpha");
+        QCOMPARE(Bookshelf::fill(dir.path(), lib.path()).written, 1);
+        auto record = json(dir.filePath(".library.json")); auto all = record["diagrams"].toObject(); auto entry = all["Alpha.drawio"].toObject();
+        const QString id = entry["id"].toString(); entry.remove("sha"); all["Alpha.drawio"] = entry; record["diagrams"] = all; store(dir.filePath(".library.json"), record);
+        QVERIFY(QFile::remove(lib.filePath(id + ".metadata")));
+        QCOMPARE(Bookshelf::fill(dir.path(), lib.path()).written, 1);
+        QVERIFY(QFile::exists(lib.filePath(id + ".metadata"))); QCOMPARE(QDir(lib.path()).entryList({"*.pdf"}).size(), 1);
+        QVERIFY(QFile::resize(a, 0)); QCOMPARE(Bookshelf::fill(dir.path(), lib.path()).failed, QStringList("Alpha"));
+        QCOMPARE(Bookshelf::fill(dir.path(), lib.path() + "/none").failed.size(), 1);
+    }
+    void aFolderThatIsThereIsUsed() {                          // one made by hand, not the one in the trash
+        QTemporaryDir dir, lib; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; files.create();
+        store(lib.filePath("a.metadata"), {{"type", "CollectionType"}, {"visibleName", "Diagrams"}, {"parent", "trash"}});
+        store(lib.filePath("b.metadata"), {{"type", "CollectionType"}, {"visibleName", "Diagrams"}, {"parent", ""}});
+        QCOMPARE(Bookshelf::fill(dir.path(), lib.path()).written, 1);
+        QCOMPARE(json(dir.filePath(".library.json"))["folder"].toString(), "b");
+    }
 };
 
 // diagrams_test --files DIR [OUT]: opens, saves and draws every draw.io file in a folder
@@ -569,6 +643,7 @@ static int checkFolder(const QString &folder, const QString &out) {
             c.open(t.fileName());
             QImage i(1200, 1200, QImage::Format_RGB32); QPainter p(&i); c.paint(&p); p.end();
             i.save(out + '/' + QFileInfo(path).completeBaseName() + ".ours.png");
+            QFile pdf(out + '/' + QFileInfo(path).completeBaseName() + ".ours.pdf"); if (pdf.open(QFile::WriteOnly)) pdf.write(pdfOf(d, saved, QFileInfo(path).completeBaseName()));
         }
         good++;
     }
