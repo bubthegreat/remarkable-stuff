@@ -1,0 +1,14 @@
+#!/bin/sh
+# The reader app only goes online over Wi-Fi. The VM's kernel simulates two
+# Wi-Fi radios: wlan0 is the tablet's, and this script turns wlan1 into an open
+# access point, "reMarkable-VM", and has the tablet join it. Internet traffic
+# itself still leaves through the VM's wired connection.
+set -e
+ip addr add 192.168.77.1/24 dev wlan1
+wpa_supplicant -B -i wlan1 -D nl80211 -c /opt/rm-vm/wifi-ap.conf
+
+# Join from the tablet's side. (The tablet's own Wi-Fi list does not show this
+# network, so it cannot be picked there; its settings do show it as connected.)
+( until nmcli -w 15 dev wifi connect reMarkable-VM >/dev/null 2>&1; do sleep 3; done ) &
+
+exec udhcpd -f /opt/rm-vm/wifi-dhcp.conf

@@ -1,0 +1,5 @@
+#!/bin/sh
+# Run a command (or an interactive shell) on the tablet, as root, over SSH.
+[ -t 0 ] && tty=-t      # on a terminal: pass it on, so Ctrl-C reaches the tablet
+exec ssh -q ${tty:-} -i /state/ssh_key -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+    -o ConnectTimeout=5 root@127.0.0.1 "$@"

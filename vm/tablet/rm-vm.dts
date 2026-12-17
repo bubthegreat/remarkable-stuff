@@ -1,0 +1,17 @@
+// Added to QEMU's own hardware description: two software-only nodes that the
+// reader app expects on a Paper Pro (copied from reMarkable's ferrari.dtsi).
+/dts-v1/;
+/plugin/;
+
+&{/} {
+	suspend-event {
+		compatible = "remarkable,suspend-event";
+	};
+
+	display-info {
+		display-height = <2160>;
+		display-width = <1620>;
+		display-dpi = <228>;
+		display-bpp = <24>;
+	};
+};

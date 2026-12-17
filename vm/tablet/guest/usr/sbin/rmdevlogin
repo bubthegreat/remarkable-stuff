@@ -1,0 +1,4 @@
+#!/bin/sh
+# root's login shell. The tablet's version first checks that developer mode
+# is on (a hardware register); the VM always allows the login.
+exec -a -sh /bin/sh --login "$@"
