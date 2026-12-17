@@ -1,0 +1,11 @@
+[Unit]
+Description=VM: run /home/root/boot.sh once per boot, if there is one
+# A tablet keeps boot additions in /etc on its root partition. The VM builds
+# its root filesystem anew at every start, so they go in /home instead.
+After=xochitl.service
+ConditionFileIsExecutable=/home/root/boot.sh
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/home/root/boot.sh

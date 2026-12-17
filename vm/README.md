@@ -1,11 +1,11 @@
-# remarkable-vm
+# vm: a virtual reMarkable
 
 A virtual reMarkable Paper Pro. It runs the tablet's real operating system and
 reader app in QEMU and shows the screen in your browser. You can tap, swipe,
 write with the pen, type, and log in over SSH.
 
 ```
-git clone <this repo> && cd remarkable-vm
+cd vm
 make setup      # about 5 minutes the first time
 make run        # about 2 minutes; prints the URL
 ```
@@ -73,6 +73,12 @@ docker compose exec -T tablet guest 'cat >> ~/.ssh/authorized_keys' < ~/.ssh/id_
 ssh -p 2222 root@localhost
 ```
 
+**Running something at boot.** If `/home/root/boot.sh` exists and is
+executable, the tablet runs it once per boot, after the reader app's service
+has started. A real tablet has no such file: there, boot additions are systemd
+units in `/etc` on the root partition. The VM builds its root filesystem anew
+at every start, so `/home` is the only place that lasts.
+
 **Scripting.** `rfb` inside the tablet container sends input and takes
 screenshots, for automated tests:
 
@@ -87,7 +93,10 @@ The reader app only goes online over Wi-Fi, so the VM simulates one: the
 tablet is connected to a network called "reMarkable-VM" (Settings > Wi-Fi
 shows it). Traffic reaches the internet through Docker. With that, Settings >
 General > Account offers pairing with a reMarkable account, and the tablet's
-cloud-sync service runs. Pairing itself has not been tried.
+cloud-sync service runs. Pairing works: the account lists the VM as an
+"Unknown Device", and the tablet downloads the account's documents. From then
+on the VM is one of your devices: what you change in it syncs to your account
+and your other tablets.
 
 ## Firmware
 
@@ -142,7 +151,7 @@ Two stand-ins deserve a note:
   tablet's list of other networks stays empty.
 - Pen pressure and tilt are fixed values. Touch is one finger, plus the
   wheel's two-finger scroll.
-- Pairing with a reMarkable account has not been tried. The VM has no factory
-  identity, so the cloud may refuse it.
+- The VM has no factory identity. A reMarkable account shows it as an
+  "Unknown Device" with a made-up serial number.
 - The viewer and SSH are reachable from your own machine only (`127.0.0.1`).
   The viewer has no password.
