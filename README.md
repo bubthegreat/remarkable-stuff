@@ -1,4 +1,4 @@
-# remarkable
+# remarkable-stuff
 
 Tools for a reMarkable Paper Pro in developer mode, made for firmware 3.29.1.0.
 

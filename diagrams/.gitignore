@@ -1,3 +1,4 @@
 build*/
 assets/*.json
 assets/.cache/
+compare/

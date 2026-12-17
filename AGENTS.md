@@ -41,6 +41,9 @@ A VM that is paired with the account is one of the owner's devices: what changes
 
 Python always through `uv`. The VM is an emulated CPU: use it for behaviour, never for speed.
 
+`. tools/tryout.sh` gives you a throwaway VM with screenshots, taps and long presses. `diagrams/tools/compare.sh` draws a
+file with our code and with the real draw.io, side by side. `diagrams/tools/bench/` measures the ink on a real tablet.
+
 ### What we know that is not obvious
 
 - **The panel.** A refresh in the normal mode blocks for about 600 ms. Writing needs "Pen" mode, dragging "Animation".
