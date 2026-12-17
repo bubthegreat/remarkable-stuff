@@ -1,0 +1,32 @@
+[project]
+name = "remarkable-sync"
+version = "0.1.0"
+description = "Automated two-way sync between Google Drive and a reMarkable tablet"
+readme = "README.md"
+authors = [
+    { name = "Bub Taylor" }
+]
+requires-python = ">=3.14"
+dependencies = [
+    "ebooklib>=0.20",
+    "google-api-python-client>=2.198.0",
+    "google-auth>=2.55.1",
+    "google-auth-oauthlib>=1.4.0",
+    "markdown>=3.10.2",
+    "pillow>=12.3.0",
+    "pymupdf>=1.28.0",
+    "requests>=2.34.2",
+    "rmscene>=0.8.0",
+]
+
+[project.scripts]
+remarkable-sync = "remarkable_sync:main"
+
+[build-system]
+requires = ["uv_build>=0.10.12,<0.11.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]

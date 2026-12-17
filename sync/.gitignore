@@ -1,0 +1,18 @@
+# secrets & tokens — never commit
+*.secret
+client_secret*.json
+drive_token.json
+device_token*
+
+# local sync state / cached manifest
+manifest.json
+downloads/
+
+# python / uv
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+tests/fixtures/
