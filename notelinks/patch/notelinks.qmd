@@ -1,0 +1,330 @@
+VERSION 3.29.1.0
+
+; 1. "Add note" in the menu shown for selected text in a PDF or e-book.
+AFFECT /qml/device/view/documentview/PdfTextSelectionHandler.qml
+    TRAVERSE Item#root
+        LOCATE BEFORE ALL
+        INSERT {
+            property bool notesAvailable: false
+            signal noteRequested(string text)
+        }
+        TRAVERSE SelectionContextualMenu#selectionMenu
+            LOCATE AFTER ALL
+            INSERT {
+                ArkControls.ContextualMenu.Button {
+                    id: noteLinksAdd
+                    visible: root.notesAvailable
+                    focusPolicy: Qt.NoFocus
+                    type: selectionMenu.type
+                    iconSource: "qrc:/ark/icons/note"
+                    text: "Add note"
+                    onClicked: root.noteRequested(root.selectedText)
+                }
+            }
+        END TRAVERSE
+    END TRAVERSE
+END AFFECT
+
+; 2. Adding and deleting a note. The helper may only change the PDF while the document is closed, and the reader
+;    makes the page entry itself when it opens a PDF that has grown. So: close, ask, reopen, put the pages
+;    back in their order with the new one last (the reader puts PDF pages before notebook pages), jump. A blank page covers the library
+;    meanwhile. (Not a picture of the old page: grabToImage crashes the reader.)
+AFFECT /qml/device/view/documentview/DocumentView.qml
+    TRAVERSE FocusScope#root
+        LOCATE AFTER ALL
+        INSERT {
+            // For the page overview (sections 4 and 5): the pages of the PDF that are linked notes.
+            property var linkedNotes: []
+            function pdfPage(index) {
+                const map = root.document.redirectionPageMap;
+                return map && map.length > index ? map[index] : index;
+            }
+            function deletePagesAndLinks(pages) { noteLinks.remove(Array.from(pages)); }
+
+            Item {
+                id: noteLinks
+
+                readonly property string run: "file:///run/notelinks/"
+                property var job: null
+                property var listing: null
+                property var areas: []          // of the selected text, one for each line, in scene units
+
+                function read(name) {
+                    const r = new XMLHttpRequest();
+                    r.open("GET", run + name, false);
+                    try { r.send(); } catch (e) { return ""; }
+                    return r.responseText || "";
+                }
+
+                function warn(text) {
+                    root.showNotification({ "message": text, "messageIconSource": "qrc:/ark/icons/warning_circle" }, 6000);
+                }
+
+                function pageIds(doc) {
+                    const ids = [];
+                    for (let i = 0; i < doc.pageCount; i++) { ids.push(doc.idForPage(i).toString()); }
+                    return ids;
+                }
+
+                function add(text) {
+                    if (job || !root.document || !areas.length) { return; }
+                    if (root.document.isExporting) { warn("Unable to add a note while the file is being exported"); return; }
+                    job = {
+                        id: Date.now().toString(),
+                        doc: root.document.id.toString(),
+                        from: root.currentPage,
+                        pages: pageIds(root.document),
+                        waits: 0,
+                        state: "closing"
+                    };
+                    job.request = [job.id, job.doc, root.currentPageId.toString(),
+                        areas.map(a => [a.x, a.y, a.width, a.height].join(" ")).join(";"),
+                        text.replace(/\s+/g, " ").trim()].join("\n") + "\n";
+                    sceneView.endItemSelection();
+                    begin("Adding a note page");
+                }
+
+                function begin(text) {
+                    cover.text = text;
+                    cover.visible = true;
+                    root.close();
+                    steps.start();
+                }
+
+                // Ask which pages are notes. This only reads the PDF, so the document stays open.
+                function list() {
+                    root.linkedNotes = [];
+                    if (job || !root.document || root.document.fileType === Document.Notebook) { return; }
+                    listing = { id: Date.now().toString(), doc: root.document.id.toString(), waits: 0 };
+                    const r = new XMLHttpRequest();
+                    r.open("PUT", run + "request");
+                    r.send([listing.id, listing.doc, "list"].join("\n") + "\n");
+                    listed.start();
+                }
+
+                function listStep() {
+                    const answer = job ? "" : read("result").trim().split(" ");
+                    if (answer[0] === listing.id) {
+                        if (answer[1] === "ok" && root.document && root.document.id.toString() === listing.doc) {
+                            root.linkedNotes = answer.slice(2).map(Number);
+                        }
+                        listed.stop();
+                    } else if (job || ++listing.waits > 100) { listed.stop(); }
+                }
+
+                // Delete pages. For linked notes the links go first, so that deleting the page is the last change
+                // and makes the document sync. Notes that were deleted without this patch are cleaned up too.
+                function remove(pages) {
+                    const doc = root.document, ids = pageIds(doc), kept = [];
+                    for (let i = 0; i < ids.length; i++) { if (pages.indexOf(i) < 0) { kept.push(root.pdfPage(i)); } }
+                    const notes = root.linkedNotes.filter(n => kept.indexOf(n) < 0);
+                    if (job || !pages.some(i => notes.indexOf(root.pdfPage(i)) >= 0)) {
+                        DocumentController.deletePages(doc.id, pages);
+                        return;
+                    }
+                    job = {
+                        id: Date.now().toString(),
+                        doc: doc.id.toString(),
+                        from: root.currentPage,
+                        victims: pages.map(i => ids[i]),
+                        waits: 0,
+                        state: "closing"
+                    };
+                    job.request = [job.id, job.doc, "remove " + notes.join(" ")].join("\n") + "\n";
+                    root.pageSelection.clear();
+                    begin("Deleting the note");
+                }
+
+                function step() {
+                    job.waits++;
+                    if (job.state === "closing") {
+                        // asynchronous on purpose: a synchronous PUT leaves an empty file
+                        const r = new XMLHttpRequest();
+                        r.open("PUT", run + "request");
+                        r.send(job.request);
+                        job.state = "asking";
+                    } else if (job.state === "asking") {
+                        const answer = read("result").trim();
+                        if (answer.startsWith(job.id + " ")) { finish(answer.slice(job.id.length + 1)); }
+                        else if (job.waits === 50 && read("request")) {
+                            // the helper takes a request at once, so it is not running; withdraw it
+                            const w = new XMLHttpRequest();
+                            w.open("PUT", run + "request");
+                            w.send("");
+                            finish("error the note helper is not running");
+                        }
+                        else if (job.waits > 1200) { finish("error no answer from the helper"); }
+                    } else if (job.state === "opening") {
+                        const doc = root.document;
+                        if (!doc || doc.id.toString() !== job.doc) { end(); return; }
+                        if (job.victims) {
+                            if (root.isLoading && job.waits < 50) { return; }
+                            const ids = pageIds(doc);
+                            DocumentController.deletePages(doc.id, job.victims.map(id => ids.indexOf(id)).filter(i => i >= 0));
+                            job.waits = 0;
+                            job.state = "deleting";
+                            return;
+                        }
+                        const added = pageIds(doc).findIndex(id => job.pages.indexOf(id) < 0);
+                        if (added >= 0) {
+                            job.note = doc.idForPage(added);
+                            job.pages.push(job.note.toString());
+                            job.waits = 0;
+                            job.moves = 0;
+                            job.state = "ordering";
+                        } else if (job.waits > 600) {
+                            warn("The note page was added at the end of the document");
+                            end();
+                        }
+                    } else if (job.state === "deleting") {
+                        const doc = root.document;
+                        if (!doc || doc.id.toString() !== job.doc) { end(); return; }
+                        const ids = pageIds(doc);
+                        const left = job.victims.some(id => ids.indexOf(id) >= 0);
+                        if (left && job.waits < 100) { return; }
+                        if (left) { warn("The link is gone, but the reader did not delete the page"); }
+                        pages.visible = true;
+                        end();
+                    } else if (job.state === "ordering") {
+                        const doc = root.document;
+                        if (!doc || doc.id.toString() !== job.doc) { end(); return; }
+                        if (job.moving && job.waits < 50) { return; }
+                        if (job.moves < 50 && order(doc, pageIds(doc), job.pages)) { job.moves++; job.waits = 0; return; }
+                        const at = doc.pageForId(job.note);
+                        sceneView.displayLinkNotification(at, job.from);
+                        root.openPage(at, DocumentView.ScrollPosition.Save);
+                        job.waits = 0;
+                        job.state = "showing";
+                    } else if (job.state === "showing") {
+                        if ((job.waits > 1 && !root.isLoading) || job.waits > 30) { end(); }
+                    }
+                }
+
+                // Make one move that brings the pages closer to the wanted order; false if there is nothing to do.
+                function order(doc, now, wanted) {
+                    const at = now.findIndex((id, i) => id !== wanted[i]);
+                    if (at < 0 || now.length !== wanted.length) { return false; }
+                    const goal = wanted.indexOf(now[at]), source = now.indexOf(wanted[at]);
+                    if (goal < 0 || source < 0) { return false; }
+                    const moved = job;
+                    moved.moving = true;
+                    const done = () => { moved.moving = false; };
+                    // either this page goes back to its place, or the right one comes here: whichever is further off
+                    if (goal > source) { return DocumentController.movePages(doc.id, [at], doc.id, goal + 1, done); }
+                    return DocumentController.movePages(doc.id, [source], doc.id, at, done);
+                }
+
+                function finish(answer) {
+                    console.warn("notelinks: " + answer);
+                    const entry = Library.entryForId(job.doc);
+                    // the reader may have been taken elsewhere meanwhile; leave it there
+                    if (!entry || root.document) { end(); return; }
+                    root.openDocumentOnPage(entry, job.from);
+                    if (answer !== "ok") { warn((job.victims ? "Note not deleted: " : "Note not added: ") + answer.replace("error ", "")); end(); return; }
+                    job.waits = 0;
+                    job.state = "opening";
+                }
+
+                function end() { steps.stop(); job = null; cover.visible = false; }
+
+                Timer {
+                    id: steps
+                    interval: 100
+                    repeat: true
+                    onTriggered: noteLinks.step()
+                }
+
+                Timer {
+                    id: listed
+                    interval: 100
+                    repeat: true
+                    onTriggered: noteLinks.listStep()
+                }
+
+                Connections {
+                    target: pages
+                    function onVisibleChanged() { if (pages.visible) { noteLinks.list(); } }
+                }
+
+                Binding {
+                    target: sceneView.pdfTextSelection
+                    when: !!sceneView.pdfTextSelection
+                    property: "notesAvailable"
+                    value: !!root.document && !root.document.isNotepage(root.currentPage)
+                        && (root.document.fileType === Document.Pdf || root.document.fileType === Document.Ebook)
+                }
+
+                Connections {
+                    target: sceneView.pdfTextSelection
+                    ignoreUnknownSignals: true
+                    function onNoteRequested(text) { noteLinks.add(text); }
+                }
+
+                Connections {
+                    target: root.sceneController
+                    ignoreUnknownSignals: true
+                    function onGlyphsSelected(areas) { noteLinks.areas = Array.from(areas); }
+                }
+
+                // Lies next to the document view, not in it: the view is hidden while no document is open.
+                Rectangle {
+                    id: cover
+                    property string text
+                    parent: root.parent && root.parent.parent ? root.parent.parent : root
+                    anchors.fill: parent
+                    z: 1000
+                    visible: false
+                    color: "white"
+                    Text { anchors.centerIn: parent; text: cover.text; color: "black"; font.pixelSize: 40 }
+                    MouseArea { anchors.fill: parent }          // no taps on what is below
+                }
+            }
+        }
+    END TRAVERSE
+END AFFECT
+
+; 3. A new text size or margin makes the reader lay out an e-book again, which drops the
+;    added pages and links. The stock warning only speaks of alignment.
+AFFECT /qml/device/view/documentview/FormatSettings.qml
+    TRAVERSE Item#root > ConfirmChangeDialog#confirmLayoutChangeDialog
+        REPLACE description WITH {
+            description: "If this book has linked notes, changing the layout removes their links, and the notes move to other pages or disappear. Annotations and highlights may move as well. This cannot be undone."
+        }
+    END TRAVERSE
+END AFFECT
+
+; 4. The page overview offers "Delete" for linked notes in an e-book. To the reader they are the book's own
+;    pages, which it does not let go.
+AFFECT /qml/device/view/documentview/PagesActions.qml
+    TRAVERSE Item#pageActions
+        LOCATE BEFORE ALL
+        INSERT {
+            readonly property bool linkedNotesOnly: isEbook() && editableDocument && pageSelection.containsOriginalPages
+                && Array.from(pageSelection.pages).every(i => [-1].concat(documentView.linkedNotes).indexOf(documentView.pdfPage(i)) >= 0)
+        }
+        REBUILD deletePagesAction
+            LOCATE AFTER { isEbook() && pageSelection.containsOriginalPages }
+            INSERT { && !linkedNotesOnly }
+        END REBUILD
+        TRAVERSE Component#standardActionBarComp > ActionBarBase#standardActionBar
+            REBUILD actionButtons
+                LOCATE AFTER { pageActions.deletePagesAction(); }
+                LOCATE AFTER { (pageActions.editablePage && !pageSelection.isEmpty) }
+                INSERT { || pageActions.linkedNotesOnly }
+            END REBUILD
+        END TRAVERSE
+    END TRAVERSE
+END AFFECT
+
+; 5. Deleting pages there also removes the links of the notes among them.
+AFFECT /qml/device/view/documentview/Pages.qml
+    TRAVERSE Background#pages > Loader#confirmDeleteLoader > ConfirmChangeDialog#confirmDelete
+        REBUILD onAccepted
+            LOCATE AFTER { pageActions.isEbook() && pages.pageSelection.containsOriginalPages }
+            INSERT { && !pageActions.linkedNotesOnly }
+            LOCATE BEFORE { DocumentController.deletePages(document.id, pageSelection.pages); }
+            REMOVE LOCATED
+            INSERT { documentView.deletePagesAndLinks(pageSelection.pages); }
+        END REBUILD
+    END TRAVERSE
+END AFFECT
