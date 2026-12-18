@@ -6,6 +6,9 @@
 #include "sketch.h"
 #include "trace.h"
 #include <QDateTime>
+#include <QJsonObject>
+#include <QJsonDocument>
+#include <QJsonArray>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
@@ -16,6 +19,22 @@
 #include <cmath>
 
 static const char *plainConnector = "edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;";
+
+// What the marker drew as a sketch, and what it became: ".sketches.jsonl" in the diagrams' folder. Real drawings, to
+// test the recognising of shapes with (see tests/). The newest 2 MB.
+void Canvas::noteSketch(const QList<QPolygonF> &drawn, const QString &became) {
+    const QString path = Files::folder() + "/.sketches.jsonl";
+    if (QFileInfo(path).size() > 2'000'000) { QFile::remove(path + ".old"); QFile::rename(path, path + ".old"); }
+    QJsonArray strokes;
+    for (auto &line : drawn) { QJsonArray xy; for (auto &p : line) { xy.append(std::round(p.x() * 10) / 10); xy.append(std::round(p.y() * 10) / 10); } strokes.append(xy); }
+    QFile f(path);
+    if (f.open(QFile::Append)) f.write(QJsonDocument(QJsonObject{{"time", QDateTime::currentDateTime().toString(Qt::ISODate)}, {"tool", m_tool}, {"became", became}, {"strokes", strokes}}).toJson(QJsonDocument::Compact) + '\n');
+}
+
+QString Canvas::selectMode() const { return QSettings().value("selectMode", "box").toString(); }
+void Canvas::setSelectMode(const QString &m) { if (m != selectMode()) { QSettings().setValue("selectMode", m); emit toolChanged(); } }
+QString Canvas::connector() const { return QSettings().value("connector", QString(plainConnector)).toString(); }
+void Canvas::setConnector(const QString &style) { if (style != connector()) { QSettings().setValue("connector", style); emit toolChanged(); } }
 
 Canvas::Canvas(QQuickItem *parent) : QQuickPaintedItem(parent) {
     setAcceptedMouseButtons(Qt::LeftButton | Qt::RightButton | Qt::MiddleButton);
@@ -357,7 +376,11 @@ void Canvas::drawOverlay(QPainter *p) {
         else p->drawRect(screenRect(m_box));
         return;
     }
-    if (m_act == Act::Rubber) { p->setPen(dashed); p->drawRect(QRectF(m_start, m_last).normalized()); return; }
+    if (m_act == Act::Rubber) {
+        p->setPen(dashed);
+        if (selectMode() == "lasso") p->drawPolyline(m_lasso + QPolygonF{m_last}); else p->drawRect(QRectF(m_start, m_last).normalized());
+        return;
+    }
     if (m_act == Act::Connect || !m_connectFrom.isEmpty()) {
         if (auto from = m_doc.find(m_connectFrom)) {
             auto middle = [&](const Cell &c, int side) {
@@ -686,12 +709,20 @@ void Canvas::finishErase() {
 
 bool Canvas::makeShape(const QList<QPolygonF> &drawn) {
     const Sketch s = Sketch::read(drawn);
+    const bool made = makeShape(s);
+    noteSketch(drawn, !made ? "nothing" : s.kind == Sketch::Line ? (s.head ? "arrow" : "line") : s.style().section(';', 0, 0));
+    return made;
+}
+bool Canvas::makeShape(const Sketch &s) {
     if (s.kind == Sketch::None) return false;
     if (s.kind == Sketch::Line) {
+        // Between two shapes it connects them. Elsewhere, an arrow (with a head) stays loose at that end; a line
+        // without a head in the open is more likely writing: a dash, an underline
         const Cell *a = m_doc.shapeAt(s.from, 30 / m_zoom), *b = m_doc.shapeAt(s.to, 30 / m_zoom);
-        if (!a || !b || a == b) return false;
+        if (a && a == b) return false;
+        if ((!a || !b) && (!s.head || QLineF(s.from, s.to).length() * m_zoom < 80)) return false;
         storeInk();
-        m_doc.connect(a->id, b->id, QSettings().value("connector", QString(plainConnector)).toString(), sideAt(*a, toScreen(s.from)), sideAt(*b, toScreen(s.to)));
+        m_doc.connect(a ? a->id : QString(), b ? b->id : QString(), connector(), a ? sideAt(*a, toScreen(s.from)) : -1, b ? sideAt(*b, toScreen(s.to)) : -1, s.from, s.to);
         documentChanged();
         return true;
     }
@@ -788,7 +819,7 @@ void Canvas::fingerMoved(QPointF at) {
             hold = p.y() < r.top() + 28 || p.x() < r.left() + 12 || p.x() > r.right() - 12 || p.y() > r.bottom() - 12;
         }
         if (hold) { if (!chosen) select({m_pressedOn}); m_act = Act::Move; }
-        else if (m_tool == "select" && m_byPen) m_act = Act::Rubber;
+        else if (m_tool == "select" && m_byPen) { m_act = Act::Rubber; m_lasso = {m_start}; }
         else m_act = Act::Pan;
     }
     m_last = at;
@@ -796,7 +827,8 @@ void Canvas::fingerMoved(QPointF at) {
     switch (m_act) {
     case Act::Pan: m_livePan = at - m_start; break;
     case Act::Move: case Act::Resize: case Act::Place: dragTo(at); break;
-    case Act::Connect: case Act::Rubber: break;
+    case Act::Rubber: if (QLineF(m_lasso.last(), at).length() > 6) m_lasso << at; break;
+    case Act::Connect: break;
     default: return;
     }
     update();
@@ -840,7 +872,7 @@ void Canvas::fingerUp(bool cancelled) {
         auto to = m_doc.shapeAt(p, 12 / m_zoom);
         if (m_tool == "connect" && tap && to && to->id == m_connectFrom) { update(); break; }      // now tap the other shape
         if (to && to->id != m_connectFrom) {
-            const QString id = m_doc.connect(m_connectFrom, to->id, QSettings().value("connector", QString(plainConnector)).toString(), m_connectSide, sideAt(*to, m_last));
+            const QString id = m_doc.connect(m_connectFrom, to->id, connector(), m_connectSide, sideAt(*to, m_last));
             m_connectFrom.clear();
             if (m_tool != "connect") m_selection = {id};
             documentChanged();
@@ -849,8 +881,16 @@ void Canvas::fingerUp(bool cancelled) {
     }
     case Act::Rubber: {
         const QRectF area = QRectF(toPage(m_start), p).normalized();
+        QPolygonF loop; for (auto &q : m_lasso + QPolygonF{m_last}) loop << toPage(q);
+        const bool lasso = selectMode() == "lasso" && loop.size() > 2;
         QSet<QString> in;
-        for (auto &c : m_doc.cells()) if (c.visible && (c.vertex || c.edge) && area.contains(c.rect.adjusted(0, 0, .01, .01))) in.insert(c.id);
+        for (auto &c : m_doc.cells()) {
+            if (!c.visible || !(c.vertex || c.edge)) continue;
+            // In a box: all of it. In a loop drawn by hand: its middle, as a loop is seldom drawn tightly
+            const QPointF middle = c.edge && !c.route.isEmpty() ? pointOnRoute(c.route, 0) : c.rect.center();
+            if (lasso ? loop.containsPoint(middle, Qt::OddEvenFill) : area.contains(c.rect.adjusted(0, 0, .01, .01))) in.insert(c.id);
+        }
+        m_lasso.clear();
         QSet<QString> tops;
         for (auto &id : in) if (!m_doc.within(id, in)) tops.insert(id);
         select(tops); update(); break;

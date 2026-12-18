@@ -55,7 +55,8 @@ public:
     void end();
     QString addShape(const QString &style, const QRectF &rect, const QString &label);
     // A side is 0 to 3: top, right, bottom, left; -1 leaves it to the route
-    QString connect(const QString &from, const QString &to, const QString &style, int fromSide = -1, int toSide = -1);
+    // An empty id leaves that end loose, at the point given for it (on the page)
+    QString connect(const QString &from, const QString &to, const QString &style, int fromSide = -1, int toSide = -1, QPointF fromPoint = {}, QPointF toPoint = {});
     void move(const QSet<QString> &ids, QPointF by);           // connectors follow; a shape joins the group it lands in
     void resize(const QString &id, const QRectF &rect);
     void remove(const QSet<QString> &ids);

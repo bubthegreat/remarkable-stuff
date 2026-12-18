@@ -22,6 +22,7 @@ public:
     void setSearch(const QString &s);
     Q_INVOKABLE void used(const QString &style);               // goes to the front of "Recent"
     Q_INVOKABLE void togglePin(const QString &style);          // pinned shapes stay in the side bar
+    Q_INVOKABLE void remove(const QString &style);             // out of the side bar, until it is used again
     int rowCount(const QModelIndex & = {}) const override { return m_shown.size(); }
     QVariant data(const QModelIndex &i, int role) const override;
     QHash<int, QByteArray> roleNames() const override;

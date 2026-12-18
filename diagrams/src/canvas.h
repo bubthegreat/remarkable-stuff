@@ -23,6 +23,8 @@ class Canvas : public QQuickPaintedItem {
     Q_PROPERTY(bool closeUp READ closeUp NOTIFY toolChanged)                // writing on one shape, zoomed in on it
     Q_PROPERTY(bool grid READ grid WRITE setGrid NOTIFY changed)
     Q_PROPERTY(int zoomPercent READ zoomPercent NOTIFY viewChanged)
+    Q_PROPERTY(QString selectMode READ selectMode WRITE setSelectMode NOTIFY toolChanged)     // "box" or "lasso"
+    Q_PROPERTY(QString connector READ connector WRITE setConnector NOTIFY toolChanged)       // the style of new connectors
 public:
     explicit Canvas(QQuickItem *parent = nullptr);
     ~Canvas() override;
@@ -43,6 +45,10 @@ public:
     bool grid() const { return m_doc.grid(); }
     void setGrid(bool on);
     const Document &document() const { return m_doc; }
+    QString selectMode() const;
+    void setSelectMode(const QString &m);
+    QString connector() const;
+    void setConnector(const QString &style);
 
     Q_INVOKABLE bool open(const QString &path);
     Q_INVOKABLE bool save();
@@ -120,6 +126,7 @@ private:
     void eraseTo(QPointF at);
     void finishErase();
     bool makeShape(const QList<QPolygonF> &drawn);             // a rough drawing becomes a shape or a connector
+    bool makeShape(const struct Sketch &s);
     void finishSketch();
     void drawInk(QPointF from, QPointF to);                    // the newest piece of the stroke, right into m_scene
     void finishAct(QPointF at);
@@ -129,6 +136,7 @@ private:
     double snapped(double v) const { return std::round(v / 10) * 10; }
     bool overCanvas(QPointF scene) const;
     void sendMouse(QEvent::Type type, QPointF scene);
+    void noteSketch(const QList<QPolygonF> &drawn, const QString &became);
 
     Document m_doc = Document::blank();
     QString m_path, m_tool = "write", m_closeUp;
@@ -148,6 +156,7 @@ private:
     struct { QString style, label; double w = 100, h = 100; } m_place;
 
     QPolygonF m_line;                                          // the stroke being written or erased, on the page
+    QPolygonF m_lasso;                                         // drawn around what is to be selected, on the screen
     // Finished strokes wait here until the marker rests, so that writing never waits for the document.
     struct Bundle { QString owner; Strokes strokes; QRectF area; };
     struct Written { quint64 step; Bundle bundle; };           // bundles in the document, to undo them stroke by stroke

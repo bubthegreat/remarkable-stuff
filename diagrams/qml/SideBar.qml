@@ -1,7 +1,8 @@
 import QtQuick
 import Diagrams
 
-// The tools, and below them the shapes you use most. Hold a shape to pin it.
+// The tools, and below them the shapes you use most. Select and Connect open a menu of their kinds; holding a shape
+// opens one to pin it or take it off the bar.
 Rectangle {
     id: bar
     required property Canvas canvas
@@ -9,11 +10,14 @@ Rectangle {
     signal moreShapes()
     signal flip()
     signal chosen(string style, real w, real h, string label)
+    signal menuWanted(string which, real y, string style, bool pinned)     // y: where the button is, in the bar
     width: 116
     color: "white"
     MouseArea { anchors.fill: parent }
     RefreshMode { anchors.fill: parent; mode: "Animation" }                // a button answers at once
     ShapeLibrary { id: quick; group: "Quick" }
+    function pin(style) { quick.togglePin(style); }
+    function remove(style) { quick.remove(style); }
 
     Column {
         id: tools
@@ -21,8 +25,8 @@ Rectangle {
         spacing: 2
         Tool { sign: "pen"; name: "Write"; on: canvas.tool === "write"; onClicked: canvas.tool = "write" }
         Tool { sign: "sketch"; name: "Sketch"; on: canvas.tool === "sketch"; visible: !canvas.closeUp; onClicked: canvas.tool = "sketch" }
-        Tool { sign: "select"; name: "Select"; on: canvas.tool === "select"; visible: !canvas.closeUp; onClicked: canvas.tool = "select" }
-        Tool { sign: "connect"; name: "Connect"; on: canvas.tool === "connect"; visible: !canvas.closeUp; onClicked: canvas.tool = "connect" }
+        Tool { sign: "select"; name: "Select"; on: canvas.tool === "select"; visible: !canvas.closeUp; onClicked: { canvas.tool = "select"; bar.menuWanted("select", y + tools.y, "", false); } }
+        Tool { sign: "connect"; name: "Connect"; on: canvas.tool === "connect"; visible: !canvas.closeUp; onClicked: { canvas.tool = "connect"; bar.menuWanted("connect", y + tools.y, "", false); } }
         Tool { sign: "erase"; name: "Erase"; on: canvas.tool === "erase"; onClicked: canvas.tool = "erase" }
         Item { width: 104; height: 14; visible: !canvas.closeUp; Rectangle { anchors.centerIn: parent; width: 84; height: 2; color: "#999999" } }
         Tool { sign: "more"; name: "Shapes"; visible: !canvas.closeUp; on: bar.shapesOpen || canvas.tool === "place"; onClicked: bar.moreShapes() }
@@ -49,7 +53,7 @@ Rectangle {
             MouseArea {
                 anchors.fill: parent
                 onClicked: bar.chosen(parent.shapeStyle, parent.shapeWidth, parent.shapeHeight, parent.label)
-                onPressAndHold: quick.togglePin(parent.shapeStyle)
+                onPressAndHold: bar.menuWanted("shape", parent.y + list.y - list.contentY, parent.shapeStyle, parent.pinned)
             }
         }
     }

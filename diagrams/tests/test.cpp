@@ -8,6 +8,7 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QPainterPath>
 #include <QRandomGenerator>
 #include <QDirIterator>
 #include <QTemporaryDir>
@@ -296,6 +297,57 @@ private slots:
             qInfo("%-15s %5.1f %% right%s", f.name, 100. * right / tries, qPrintable(wrong));
             QVERIFY2(right >= tries * .95, f.name);
         }
+        // As people draw them: round corners, going on past the start, a shaky hand, in one or two strokes
+        auto drawnLike = [&](const QPolygonF &outline, double over) {
+            QPolygonF e; for (int i = 0; i < outline.size() * (1 + over); i++) e << outline[i % outline.size()];
+            QPointF wobble; QPolygonF line; const double w = outline.boundingRect().width();
+            for (auto &p : e) { wobble = wobble * .8 + QPointF(rnd(-1, 1), rnd(-1, 1)) * w * .006; line << p + wobble; }
+            return line;
+        };
+        auto around = [](const QPainterPath &p, int start) {   // evenly along the outline, from somewhere on it
+            QPolygonF d; for (int i = 0; i < 160; i++) d << p.pointAtPercent(std::fmod((start + i) / 160., 1.)); return d; };
+        int squares = 0, circles = 0;
+        for (int t = 0; t < 300; t++) {
+            const double side = rnd(70, 240), round = rnd(0, .3) * side;
+            QPainterPath sq; sq.addRoundedRect(QRectF(0, 0, side, side * rnd(.9, 1.1)), round, round);
+            const Sketch s = Sketch::read({drawnLike(around(sq, random.bounded(160)), rnd(-.06, .25))});
+            squares += s.kind == Sketch::Rectangle;
+            QPainterPath c; c.addEllipse(QRectF(0, 0, side, side * rnd(.8, 1.2)));
+            circles += Sketch::read({drawnLike(around(c, random.bounded(160)), rnd(-.06, .25))}).kind == Sketch::Ellipse;
+        }
+        qInfo("squares as drawn: %.1f %% right, circles %.1f %%", squares / 3., circles / 3.);
+        QVERIFY(squares >= 285); QVERIFY(circles >= 285);
+
+        struct Tri { QPolygonF corners; Sketch::Kind kind; bool flipH, flipV; QString direction; double tip; };
+        const QList<Tri> tris{{{{0, 0}, {0, 1}, {1, 1}}, Sketch::RightTriangle, false, false, "", 0}, {{{1, 0}, {1, 1}, {0, 1}}, Sketch::RightTriangle, true, false, "", 0},
+            {{{0, 0}, {1, 0}, {0, 1}}, Sketch::RightTriangle, false, true, "", 0}, {{{0, 0}, {1, 0}, {1, 1}}, Sketch::RightTriangle, true, true, "", 0},
+            {{{.25, 0}, {1, 1}, {0, 1}}, Sketch::Triangle, false, false, "north", .25}, {{{.8, 1}, {1, 0}, {0, 0}}, Sketch::Triangle, false, false, "south", .8},
+            {{{.5, 0}, {1, 1}, {0, 1}}, Sketch::Triangle, false, false, "north", .5}};
+        for (auto &f : tris) {
+            int right = 0;
+            for (int t = 0; t < 100; t++) {
+                const double w = rnd(80, 240), h = w * rnd(.6, 1.3);
+                QPainterPath p; p.moveTo(f.corners[0].x() * w, f.corners[0].y() * h);
+                for (int i = 1; i <= 3; i++) p.lineTo(f.corners[i % 3].x() * w + rnd(-.03, .03) * w, f.corners[i % 3].y() * h + rnd(-.03, .03) * h);
+                const Sketch s = Sketch::read({drawnLike(around(p, random.bounded(160)), rnd(-.05, .2))});
+                right += s.kind == f.kind && s.flipH == f.flipH && s.flipV == f.flipV && (f.direction.isEmpty() || (s.direction == f.direction && std::abs(s.tip - f.tip) < .12));
+            }
+            qInfo("triangle %s%s %s %.2f: %d %% right", f.flipH ? "H" : "", f.flipV ? "V" : "", qPrintable(f.direction), f.tip, right);
+            QVERIFY(right >= 92);
+        }
+        Sketch rt; rt.kind = Sketch::RightTriangle; rt.flipH = true; rt.box = {0, 0, 80, 60};
+        QVERIFY(rt.style().contains("orthogonal_triangle") && rt.style().contains("flipH=1") && shapeIsKnown(*Style::of(rt.style(), false)));
+        Sketch at; at.kind = Sketch::Triangle; at.direction = "south"; at.tip = .2; at.box = {0, 0, 80, 60};
+        QVERIFY(at.style().contains("acute_triangle;dx=0.2") && at.style().contains("flipV=1") && shapeIsKnown(*Style::of(at.style(), false)));
+
+        // Arrows: the head drawn in the same stroke, or as strokes of its own
+        const Sketch oneStroke = Sketch::read({{{0, 0}, {60, 2}, {120, 0}, {104, -12}, {120, 0}, {105, 13}}});
+        QCOMPARE(oneStroke.kind, Sketch::Line); QVERIFY(oneStroke.head); QVERIFY(near(oneStroke.to, {120, 0}, 3)); QVERIFY(near(oneStroke.from, {0, 0}, 3));
+        const Sketch backwards = Sketch::read({{{104, -12}, {120, 0}, {105, 13}, {120, 0}, {60, 2}, {0, 0}}});
+        QCOMPARE(backwards.kind, Sketch::Line); QVERIFY(backwards.head); QVERIFY(near(backwards.to, {120, 0}, 3));
+        const Sketch twoBarbs = Sketch::read({{{0, 0}, {120, 0}}, {{108, -10}, {120, 0}}, {{108, 10}, {120, 0}}});
+        QVERIFY(twoBarbs.head); QVERIFY(near(twoBarbs.to, {120, 0}));
+        QVERIFY(!Sketch::read({{{0, 0}, {50, 4}, {100, -2}}}).head);
         const Sketch line = Sketch::read({{{0, 0}, {50, 4}, {100, -2}}}); QCOMPARE(line.kind, Sketch::Line); QVERIFY(near(line.to, {100, -2}));
         const Sketch arrow = Sketch::read({{{100, 0}, {50, 2}, {0, 0}}, {{90, -10}, {100, 0}, {88, 9}}}); QCOMPARE(arrow.kind, Sketch::Line); QVERIFY(near(arrow.to, {100, 0}));
         QCOMPARE(Sketch::read({}).kind, Sketch::None); QCOMPARE(Sketch::read({{{1, 1}}}).kind, Sketch::None);
@@ -471,6 +523,52 @@ private slots:
         draw({{0, 400}, {100, 400}, {100, 480}, {0, 480}, {0, 402}});
         QTRY_COMPARE_WITH_TIMEOUT(shapes().size(), 3, 2000); c.penMoved(c.toScreen({5, 405})); c.penUp(); c.finishInk(); QCOMPARE(ink(), 1); QCOMPARE(shapes().size(), 3);
         draw({{200, 400}, {206, 400}, {206, 408}, {200, 408}, {200, 400}}); QTest::qWait(900); c.penUp(); QCOMPARE(shapes().size(), 3);      // a letter
+    }
+    void arrowsAndLassos() {
+        QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; Canvas c; c.setSize({1600, 2000}); QVERIFY(c.open(files.create()));
+        auto draw = [&](const QPolygonF &p) { c.penDown(c.toScreen(p[0]), false); for (int i = 1; i < p.size(); i++) for (int k = 1; k <= 15; k++) c.penMoved(c.toScreen(p[i - 1] + (p[i] - p[i - 1]) * k / 15)); c.penUp(); };
+        auto edges = [&] { QList<const Cell *> l; for (auto &k : c.document().cells()) if (k.edge) l.append(&k); return l; };
+        c.setTool("sketch");
+        draw({{0, 3}, {121, 0}, {118, 62}, {2, 59}, {1, 5}});                                   // a box
+        draw({{121, 30}, {250, 32}, {380, 30}, {364, 18}, {380, 30}, {365, 43}});              // an arrow from it into the open
+        QTRY_COMPARE_WITH_TIMEOUT(edges().size(), 1, 2000);
+        QVERIFY(!edges()[0]->source.isEmpty()); QVERIFY(edges()[0]->target.isEmpty()); QVERIFY(near(edges()[0]->route.last(), {380, 30}, 4));
+        Document again = reopened(c.document()); int loose = 0; for (auto &k : again.cells()) loose += k.edge && k.target.isEmpty() && near(k.route.last(), {380, 30}, 4); QCOMPARE(loose, 1);
+        draw({{0, 300}, {200, 302}, {400, 299}, {385, 288}, {400, 299}, {386, 312}});           // nothing at either end: still an arrow
+        QTRY_COMPARE_WITH_TIMEOUT(edges().size(), 2, 2000);
+        draw({{0, 500}, {200, 502}, {400, 499}});                                              // a line in the open: writing
+        QTest::qWait(900); c.finishInk(); QCOMPARE(edges().size(), 2);
+
+        QFile log(dir.filePath(".sketches.jsonl")); QVERIFY(log.open(QFile::ReadOnly));
+        const auto lines = log.readAll().trimmed().split('\n'); QCOMPARE(lines.size(), 4);
+        const auto first = QJsonDocument::fromJson(lines[0]).object(); QCOMPARE(first["became"].toString(), "rounded=0"); QVERIFY(first["strokes"].toArray()[0].toArray().size() > 10);
+        QCOMPARE(QJsonDocument::fromJson(lines[1]).object()["became"].toString(), "arrow");
+        QCOMPARE(QJsonDocument::fromJson(lines[3]).object()["became"].toString(), "nothing");
+
+        // A loop drawn around things selects what has its middle inside; a box only what is all inside
+        c.setTool("select"); c.setSelectMode("lasso"); QCOMPARE(c.selectMode(), QString("lasso"));
+        c.unselect();                                                                          // with the marker: down, round, up
+        QPolygonF round; for (int i = 0; i <= 40; i++) round << QPointF(60 + 110 * std::cos(i * M_PI / 20), 30 + 60 * std::sin(i * M_PI / 20));
+        QMouseEvent down(QEvent::MouseButtonPress, c.toScreen(round[0]), c.toScreen(round[0]), Qt::RightButton, Qt::RightButton, {});
+        QCoreApplication::sendEvent(&c, &down);
+        for (auto &p : round) { QMouseEvent move(QEvent::MouseMove, c.toScreen(p), c.toScreen(p), Qt::NoButton, Qt::RightButton, {}); QCoreApplication::sendEvent(&c, &move); }
+        QMouseEvent up(QEvent::MouseButtonRelease, c.toScreen(round.last()), c.toScreen(round.last()), Qt::RightButton, Qt::NoButton, {});
+        QCoreApplication::sendEvent(&c, &up);
+        QCOMPARE(c.selected(), QString("shape"));                                              // the box; the arrow's middle is outside
+        c.setSelectMode("box");
+
+        c.setConnector("endArrow=none;html=1;"); QCOMPARE(c.connector(), QString("endArrow=none;html=1;"));
+        QCOMPARE(QSettings().value("connector").toString(), QString("endArrow=none;html=1;")); QSettings().remove("connector");
+    }
+    void shapesLeaveTheSideBar() {
+        QSettings().remove("hiddenShapes"); QSettings().remove("pinnedShapes"); QSettings().remove("recentShapes");
+        ShapeLibrary quick; quick.setGroup("Quick");
+        const QString first = quick.data(quick.index(0), Qt::UserRole + 1).toString(); QVERIFY(!first.isEmpty());
+        quick.remove(first);
+        for (int i = 0; i < quick.rowCount(); i++) QVERIFY(quick.data(quick.index(i), Qt::UserRole + 1).toString() != first);
+        quick.togglePin(first); quick.remove(first); QVERIFY(!QSettings().value("pinnedShapes").toStringList().contains(first));
+        quick.used(first); QCOMPARE(quick.data(quick.index(0), Qt::UserRole + 1).toString(), first);       // back when used again
     }
     void closeUp() {
         QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());

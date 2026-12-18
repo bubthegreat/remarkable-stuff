@@ -86,6 +86,8 @@ static bool basicShape(const Style &st, double w, double h, QPainterPath &out, Q
     else if (n == "doubleEllipse") { out.addEllipse(0, 0, w, h); const double m = std::min(4.0, std::min(w, h) / 5); lines.addEllipse(m, m, w - 2 * m, h - 2 * m); }
     else if (n == "rhombus") polygon({{w / 2, 0}, {w, h / 2}, {w / 2, h}, {0, h / 2}});
     else if (n == "triangle") polygon({{0, 0}, {w, h / 2}, {0, h}});
+    else if (n == "mxgraph.basic.orthogonal_triangle") polygon({{0, 0}, {w, h}, {0, h}});          // the right angle at the bottom left
+    else if (n == "mxgraph.basic.acute_triangle") polygon({{w * std::clamp(st.number("dx", .5), 0.0, 1.0), 0}, {w, h}, {0, h}});
     else if (n == "hexagon") { double s = std::min(w / 2, size(.25, 20, w)); polygon({{s, 0}, {w - s, 0}, {w, h / 2}, {w - s, h}, {s, h}, {0, h / 2}}); }
     else if (n == "parallelogram") { double s = size(.2, 20, w); polygon({{0, h}, {s, 0}, {w, 0}, {w - s, h}}); }
     else if (n == "trapezoid") { double s = std::min(w / 2, size(.2, 20, w)); polygon({{0, h}, {s, 0}, {w - s, 0}, {w, h}}); }

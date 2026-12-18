@@ -16,15 +16,21 @@ marker feels, how the colours and the e-paper refresh look, pinch to zoom, and s
 |---|---|
 | **Finger** | tap to select, drag to move, drag a corner to resize, drag the empty canvas to pan, pinch to zoom |
 | **Marker** | writes on the shape under it, on a connector, or on the canvas |
-| **Sketch** | draw a rough box, circle, triangle, diamond or parallelogram, in one or more strokes, and it becomes a neat one. A line from shape to shape becomes a connector, and a box around shapes becomes a group. While writing, hold the marker still at the end of a drawing for the same |
+| **Sketch** | draw a rough box, circle, triangle, right triangle, diamond or parallelogram, in one or more strokes, and it becomes a neat one; a triangle keeps its tip where you drew it. A line from shape to shape becomes a connector, and so does an arrow (a line with a head) that ends in the open. A box around shapes becomes a group. While writing, hold the marker still at the end of a drawing for the same |
 | **Eraser** | the marker's other end, or **Erase**: rub writing away. Cross a connector, or a shape from outside, to delete it. Who starts inside a shape erases only the writing there. Groups are never erased this way |
 | **Shapes** | choose or search, then tap for the usual size or drag to draw it |
-| **Side bar** | below the tools are the shapes you pinned or used last. Hold one to pin it. The arrows at the bottom move the bar to the other side |
+| **Side bar** | below the tools are the shapes you pinned or used last. Hold one to pin it or take it off the bar; it comes back when you use it again. The arrows at the bottom move the bar to the other side |
+| **Select** | tap it to choose: a box drawn with the marker takes what is all inside it, a lasso (any loop) what has its middle inside. Tapping shapes adds them or takes them away |
+| **Connect** | tap it to choose the kind of connector: arrow, straight, curved, both ends, dashed, or a line without an arrow. Sketched connectors are of that kind too |
 | **Blue arrows** | drag one from a selected shape to another shape to connect them. The connector leaves from that side. Drop it near a side of the other shape to end there, or on its middle to let the app choose |
 | **Bar for what is selected** | colours, covering or see-through, all the way to the front, one step forward, one step backward, all the way to the back. A step goes past the next thing that overlaps |
 | **Grid** | shows the steps that shapes snap to; every fifth line is stronger. The file remembers it |
 | **Fit** | shows everything, as large as it goes |
 | **Double tap** a shape | zooms in on it; everything you write then belongs to that shape |
+
+What the marker draws with Sketch, and what it became, is noted in `/home/root/diagrams/.sketches.jsonl` (the
+newest 2 MB). `tablet/tablet.sh pull` does not copy it; it is there to make the recognising of shapes better from real
+drawings.
 
 Shapes that you drop in a VPC, subnet or other group belong to it and move along with it. Hold a group by its
 border or title. Diagrams save themselves. They are in `/home/root/diagrams` on the tablet.

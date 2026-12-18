@@ -39,6 +39,7 @@ static QStringList quickShapes(int most) {
         return l;
     }();
     for (auto &f : first) if (!out.contains(f)) out << f;
+    for (auto &h : s.value("hiddenShapes").toStringList()) out.removeAll(h);
     return out.mid(0, most);
 }
 QStringList ShapeLibrary::groups() const {
@@ -80,6 +81,8 @@ void ShapeLibrary::used(const QString &style) {
     QStringList r = s.value("recentShapes").toStringList();
     r.removeAll(style); r.prepend(style);
     s.setValue("recentShapes", r.mid(0, 24));
+    QStringList hidden = s.value("hiddenShapes").toStringList();
+    if (hidden.removeAll(style)) s.setValue("hiddenShapes", hidden);
     for (auto l : libraries()) if ((l->m_group == "Recent" || l->m_group == "Quick") && l->m_search.isEmpty()) l->refresh();
 }
 void ShapeLibrary::togglePin(const QString &style) {
@@ -88,6 +91,13 @@ void ShapeLibrary::togglePin(const QString &style) {
     if (!p.removeOne(style)) p.append(style);
     s.setValue("pinnedShapes", p);
     for (auto l : libraries()) if (l->m_group == "Quick") l->refresh();
+}
+void ShapeLibrary::remove(const QString &style) {
+    QSettings s;
+    for (const char *key : {"pinnedShapes", "recentShapes"}) { QStringList l = s.value(key).toStringList(); l.removeAll(style); s.setValue(key, l); }
+    QStringList hidden = s.value("hiddenShapes").toStringList();   // also one of those there to begin with
+    if (!hidden.contains(style)) s.setValue("hiddenShapes", hidden << style);
+    for (auto l : libraries()) if ((l->m_group == "Quick" || l->m_group == "Recent") && l->m_search.isEmpty()) l->refresh();
 }
 bool Preferences::right() const { return QSettings().value("barOnTheRight").toBool(); }
 void Preferences::setRight(bool r) { if (r != right()) { QSettings().setValue("barOnTheRight", r); emit changed(); } }

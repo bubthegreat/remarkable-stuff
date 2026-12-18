@@ -411,9 +411,9 @@ QString Document::addGroup(const QRectF &rect) {
     return id;
 }
 
-QString Document::connect(const QString &from, const QString &to, const QString &style, int fromSide, int toSide) {
-    if (!find(from) || !find(to)) return {};
-    const QString parent = commonParent(from, to);
+QString Document::connect(const QString &from, const QString &to, const QString &style, int fromSide, int toSide, QPointF fromPoint, QPointF toPoint) {
+    if ((!from.isEmpty() && !find(from)) || (!to.isEmpty() && !find(to)) || (from.isEmpty() && to.isEmpty() && QLineF(fromPoint, toPoint).length() < 1)) return {};
+    const QString parent = !from.isEmpty() && !to.isEmpty() ? commonParent(from, to) : firstLayer();
     QString text = style;
     auto fix = [&](const QString &end, int side) {             // the way draw.io stores it
         if (side < 0 || side > 3) return;
@@ -424,8 +424,13 @@ QString Document::connect(const QString &from, const QString &to, const QString 
     fix("exit", fromSide); fix("entry", toSide);
     begin();
     auto n = newCell(parent);
-    n->set("value", QString()); n->set("style", text); n->set("edge", QString("1")); n->set("source", from); n->set("target", to);
-    makeGeometry(n)->attrs.prepend({"relative", "1"});
+    n->set("value", QString()); n->set("style", text); n->set("edge", QString("1"));
+    if (!from.isEmpty()) n->set("source", from);
+    if (!to.isEmpty()) n->set("target", to);
+    auto g = makeGeometry(n);
+    g->attrs.prepend({"relative", "1"});
+    if (from.isEmpty()) setPoint(g, "sourcePoint", fromPoint - origin(parent));
+    if (to.isEmpty()) setPoint(g, "targetPoint", toPoint - origin(parent));
     const QString id = n->attr(u"id");
     end();
     return id;

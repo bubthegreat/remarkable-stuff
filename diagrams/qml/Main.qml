@@ -36,6 +36,20 @@ Window {
         onMoreShapes: { if (canvas.tool === "place") canvas.tool = "write"; else shapesPanel.visible = !shapesPanel.visible; }
         onChosen: (style, w, h, label) => { shapesPanel.visible = false; canvas.place(style, w, h, label); }
         onFlip: preferences.barOnTheRight = !preferences.barOnTheRight
+        onMenuWanted: (which, y, style, pinned) => {
+            const plain = "edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;";
+            menu.which = which; menu.style = style;
+            if (which === "select")
+                menu.show([{text: "Box: what is all inside", value: "box"}, {text: "Lasso: draw around it", value: "lasso"}], canvas.selectMode, y + bar.height);
+            else if (which === "connect")
+                menu.show([{text: "Arrow", value: plain + "endArrow=block;endFill=1;"},
+                           {text: "Straight arrow", value: "html=1;endArrow=block;endFill=1;"},
+                           {text: "Curved arrow", value: "edgeStyle=orthogonalEdgeStyle;curved=1;html=1;endArrow=block;endFill=1;"},
+                           {text: "Arrow at both ends", value: plain + "startArrow=block;startFill=1;endArrow=block;endFill=1;"},
+                           {text: "Dashed arrow", value: plain + "dashed=1;endArrow=block;endFill=1;"},
+                           {text: "Line, no arrow", value: plain + "endArrow=none;"}], canvas.connector, y + bar.height);
+            else menu.show([{text: pinned ? "Unpin" : "Pin to the bar", value: "pin"}, {text: "Remove from the bar", value: "remove"}], "", y + bar.height);
+        }
     }
     Rectangle { anchors { top: bar.bottom; bottom: parent.bottom } x: preferences.barOnTheRight ? sideBar.x - 2 : sideBar.width; width: 2; color: "black" }
 
@@ -91,9 +105,24 @@ Window {
             font.pixelSize: 28
             text: canvas.tool === "place" ? "Tap where the shape goes, or drag to draw it at a size"
                 : canvas.tool === "connect" ? "Drag from one shape to another, or tap both"
-                : canvas.tool === "select" ? "Tap shapes to collect them, or draw a box around them with the marker"
-                : canvas.tool === "sketch" ? "Draw a box, circle, triangle or diamond, or a line between two shapes"
+                : canvas.tool === "select" ? (canvas.selectMode === "lasso" ? "Tap shapes to collect them, or draw around them with the marker" : "Tap shapes to collect them, or draw a box around them with the marker")
+                : canvas.tool === "sketch" ? "Draw a box, circle, triangle or diamond, a line between two shapes, or an arrow"
                 : canvas.tool === "erase" ? "Rub writing away. Cross a line, or a shape from outside, to delete it" : ""
+        }
+    }
+
+    Menu {
+        id: menu
+        property string which
+        property string style
+        onTheRight: preferences.barOnTheRight
+        barWidth: sideBar.width
+        z: 10
+        onPicked: (value) => {
+            if (which === "select") canvas.selectMode = value;
+            else if (which === "connect") canvas.connector = value;
+            else if (value === "pin") sideBar.pin(style);
+            else sideBar.remove(style);
         }
     }
 

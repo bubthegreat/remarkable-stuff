@@ -15,7 +15,7 @@ set(app src/epaper.cpp src/epaper.h src/trace.cpp src/trace.h src/canvas.cpp src
 
 qt_add_executable(diagrams src/main.cpp ${core})
 qt_add_qml_module(diagrams URI Diagrams VERSION 1.0
-    QML_FILES qml/Main.qml qml/Button.qml qml/FilesPage.qml qml/ShapesPanel.qml qml/SelectionBar.qml qml/Keyboard.qml qml/TextEntry.qml qml/Scroller.qml qml/Tool.qml qml/SideBar.qml
+    QML_FILES qml/Main.qml qml/Button.qml qml/FilesPage.qml qml/ShapesPanel.qml qml/SelectionBar.qml qml/Keyboard.qml qml/TextEntry.qml qml/Scroller.qml qml/Tool.qml qml/SideBar.qml qml/Menu.qml
     SOURCES ${app})
 target_include_directories(diagrams PRIVATE src)
 qt_add_resources(diagrams assets PREFIX / FILES assets/shapes.json assets/stencils.json)
