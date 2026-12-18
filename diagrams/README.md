@@ -4,6 +4,8 @@ An endless canvas for diagrams on a reMarkable Paper Pro: real shapes, draw.io's
 attached, and handwriting that belongs to the shape you write it on. It opens and saves draw.io files (`.drawio`),
 and nothing else.
 
+![A diagram of a small AWS system in the app, with "RETRY?" written by hand on a note](docs/images/diagram.png)
+
 ## Status
 
 Firmware 3.29.1.0. Tested in a virtual tablet ([`vm/`](../vm)); installed and started on a real one on 2026-12-17. Still to be
@@ -31,6 +33,14 @@ marker feels, how the colours and the e-paper refresh look, pinch to zoom, and s
 What the marker draws with Sketch, and what it became, is noted in `/home/root/diagrams/.sketches.jsonl` (the
 newest 2 MB). `tablet/tablet.sh pull` does not copy it; it is there to make the recognising of shapes better from real
 drawings.
+
+![Rough shapes drawn by hand, and what Sketch makes of them: a box, a right triangle and an arrow](docs/images/sketch.png)
+
+*Left, written by hand; right, the same drawn with Sketch.*
+
+<img src="docs/images/connect-menu.png" width="260" alt="The Connect menu: arrow, straight, curved, both ends, dashed, no arrow"> <img src="docs/images/shapes.png" width="480" alt="The shapes panel with draw.io's general shapes and the AWS groups">
+
+*The Connect menu, and the shapes to choose from.*
 
 Shapes that you drop in a VPC, subnet or other group belong to it and move along with it. Hold a group by its
 border or title. Diagrams save themselves. They are in `/home/root/diagrams` on the tablet.
@@ -61,6 +71,13 @@ there, and [`sync/`](../sync) puts the PDF into Google Drive with the `.drawio` 
 One way only. The library belongs to you: a PDF you move, rename or write on keeps all that when the diagram changes,
 and one you delete is not made again. A diagram that is renamed in the app keeps its PDF; a copy gets a new one.
 The covers the reader had drawn for a changed PDF go to `/home/root/diagrams/.old-covers`, so that it draws new ones.
+
+## Same as draw.io
+
+![The same diagram drawn by this app (left) and by draw.io (right)](docs/images/drawio.png)
+
+*Left, drawn by this app; right, by draw.io itself (`tools/compare.sh`). Connectors may take another route; what they
+are attached to is the same.*
 
 ## Limits
 

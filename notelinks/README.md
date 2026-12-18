@@ -10,6 +10,10 @@ phrase as well.
 The links are ordinary PDF links inside the document's own file. They work in the stock reader, on your
 other devices and in any PDF viewer, with nothing installed there.
 
+![A PDF page with a blue, underlined phrase, and the note page it links to, with a link back](docs/images/note-links.png)
+
+*A made-up PDF after "Add note", as any PDF viewer shows it: the phrase links to the note page, which links back.*
+
 ## Status
 
 Firmware 3.29.1.0. The first version (PDFs, with a box around the phrase) was tried on a real Paper Pro on

@@ -2,6 +2,8 @@
 
 Tools for a reMarkable Paper Pro in developer mode, made for firmware 3.29.1.0.
 
+<img src="diagrams/docs/images/diagram.png" width="480" alt="An AWS diagram drawn in the diagrams app, with handwriting on a note">
+
 | Folder | What it is | State |
 |---|---|---|
 | [`diagrams/`](diagrams) | An endless canvas for diagrams: draw.io files, AWS icons, connectors that stay attached, handwriting on shapes. Can put each diagram into the reader's library as a PDF | In use on a real tablet |
