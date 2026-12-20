@@ -1,8 +1,17 @@
 # notelinks: "Add note" in the reader
 
-"Add note" for PDFs and e-books on a reMarkable Paper Pro. Select a phrase, tap **Add note**, and a page of
-engineering paper opens on the bottom third of the screen, so you can write while you read on above it. The note is a page
+"Add note" for PDFs and e-books on a reMarkable Paper Pro. Mark a phrase, and a page of engineering paper opens on the bottom third of the screen, so you can write while you read on above it. The note is a page
 at the end of the same document. The phrase turns into a blue, underlined link to the note, and the note links back.
+
+Three ways to mark the phrase:
+
+| | |
+|---|---|
+| The note button in the side bar | Drag the pen over the words and lift: the note opens. The button is for the book only. In the note the pen writes, so you can go back and forth without switching. Tap a pen to write in the book again |
+| Any pen | Draw a line under the words and hold. The reader makes it straight; hold on for another second, and the words are selected. Then tap **Add note**. Your line goes, because the phrase gets an underline of its own. Needs "Enable shapes" in the reader's menu |
+| A finger | Double tap a word, drag the ends, tap **Add note** |
+
+Then:
 
 | | |
 |---|---|
@@ -27,7 +36,8 @@ other devices and in any PDF viewer, with nothing installed there.
 
 Firmware 3.29.1.0. The first version (PDFs, with a box around the phrase) was tried on a real Paper Pro on
 2026-12-16. E-books, the link style, the page order and deleting notes were tested in a virtual tablet
-([`vm/`](../vm)), and so was the note on the bottom third (2026-12-20).
+([`vm/`](../vm)), and so were the note on the bottom third and marking
+phrases with the pen (2026-12-20).
 
 ## Use
 
@@ -51,7 +61,7 @@ If the tablet ever does not respond: hold the power button until it turns off, t
 
 | Folder | What it is |
 |---|---|
-| `patch/` | The reader patch: the menu entry, then close, ask the helper, reopen, show the note; the same for deleting |
+| `patch/` | The reader patch: the menu entry, the note tool, the note on the screen; close, ask the helper, reopen, show the note; the same for deleting |
 | `helper/` | A small C program on MuPDF that adds the page and the links, and removes the links |
 | `tablet/` | Puts it on a tablet and takes it off again; starts the helper whenever the reader starts with xovi |
 
@@ -69,7 +79,8 @@ The first original of every changed PDF is kept in `/home/root/.local/share/note
   first, if the book has handwriting in it.
 - A deleted note's empty page stays inside the PDF file, with its label. The reader does not show it, but another PDF viewer does.
 - Notes from before the engineering paper stay blank. Only new ones get the squares.
-- While a note is added the document closes and opens again. The page above is blank for a moment.
+- While a note is added the document closes and opens again, behind a held screen: "Adding a note page" for a few
+  seconds, then the page changes once.
 - Sync of an e-book with notes has not been tested yet.
 - Each note makes the whole PDF sync again.
 - The patch is for one firmware version. After an update, check it in the virtual tablet first. Links that

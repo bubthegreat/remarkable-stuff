@@ -5,7 +5,7 @@
 Mark a phrase in a PDF or e-book and write about it on a page of its own, in the same document, with links both ways
 that also work outside the tablet.
 
-Not in this version: notebooks (they have no PDF to hold a link) and recognising drawn brackets.
+Not in this version: notebooks (they have no PDF to hold a link).
 
 ## How a note is added
 
@@ -16,11 +16,24 @@ Not in this version: notebooks (they have no PDF to hold a link) and recognising
    order they had with the new one last, and shows it on the bottom third. The reader itself sorts PDF pages before notebook
    pages whenever a PDF grows, older notes included.
 
-A cover hides the library while the document is closed: the view of the old page, taken from the reader before it
-throws it away, and "Adding a note page" where the note will be. (`grabToImage` would crash the reader.) That view
-holds the old PDF open, and while anything does, the reader opens the old one again and never sees the new page. So
-the view lets go of it a moment before the document is reopened, and if the page still does not appear, the patch
-closes and opens once more.
+The panel shows "Adding a note page" on the bottom third first. Then the screen is held: the reader's own
+`RenderBlocker` stops all drawing, and e-paper keeps its picture without power, so closing, changing and reopening
+the document cannot be seen. It is let go once the page and the note are in place, so the page changes once. The hold
+ends by itself after 8 seconds unless it is renewed, and at once when the tablet goes to sleep. A white cover lies
+behind it, in case the reader draws after all; it also keeps taps and ink off the closed document. If the reopened
+document lacks the new page, the patch closes and opens it once more.
+
+A page that was added while the screen was held is only drawn after it is let go, so the screen goes on once the note
+is in place, and "Adding a note page" stays over it until its grid is there. Opening a note, switching notes and
+"Full page" hold the screen the same way, and there the note is drawn before the screen goes on.
+
+Measured in the virtual tablet by sampling the reader's screen memory every 20 ms (2026-12-20): adding a note went from
+15 changes, 7 of them large and the page blank for most of it, to 3: the panel, the page with its new link, the grid.
+Switching notes went from 4 to 1, a page turn with a note open from 3 to 1.
+
+**Sleep.** While the tablet sleeps, every item counts as not visible. Decisions therefore go by own flags (`on`), not
+by `visible`: before that, a note opened just before sleep was left half off its strip, and a note added across a
+sleep left the cover on the screen.
 
 ## The note on the bottom third
 
@@ -31,6 +44,8 @@ closes and opens once more.
   show its lower end (`lifted`), which happens by itself when the phrase would be hidden.
 - **The note is always fitted to the width**, also in e-books. The pen's width depends on that scale too.
 - **No swipes from the top edge in the note.** In the reader they close the document or open the settings.
+- The note tool redraws the selection only when the pen reaches another word, not at every letter.
+- The page number does not pop up over the note when a page is turned.
 - The helper lists the notes of a document when it is opened. A tapped link to one of them opens here; all other
   links jump as before. Until the list is there, so do these.
 - The squares are part of the PDF page, so they show on other devices too. 45 pixels make 5 to the inch.
@@ -52,6 +67,18 @@ cleans those up.
 
 In an e-book the reader offers no "Delete" for pages of the PDF. The patch adds it when only linked notes (and
 notebook pages) are selected. The reader then deletes them like any other page, and they stay deleted.
+
+## Marking a phrase with the pen
+
+- **The note tool** lies over the page and takes the pen away from it, as the reader's own selection handles do
+  (`PenInputBlocker`). That gives the pen's position while it moves; the reader's strokes only tell their outline, and
+  only at the end. Fingers pass through. The note's own page view is not covered, so the pen writes there.
+- The ends of a phrase are moved to whole words. The reader looks for text in another thread and answers with a
+  signal, so the tool asks one question at a time and keeps the answers about single words off the screen.
+- **Its button** stands next to the reader's list of tools, because that list is compiled in.
+- **Underline and hold** starts when the reader has straightened a line and the pen rests for another second.
+  Lifting earlier is a straight line, as ever; moving on takes the selection back. The line is drawn when the pen
+  lifts. "Add note" undoes it, but only if it is still the last thing drawn and its words are still selected.
 
 ## E-books
 

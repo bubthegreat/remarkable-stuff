@@ -6,9 +6,11 @@ AFFECT /qml/device/view/documentview/PdfTextSelectionHandler.qml
         LOCATE BEFORE ALL
         INSERT {
             property bool notesAvailable: false
+            property bool noteToolBusy: false
             signal noteRequested(string text)
         }
         TRAVERSE SelectionContextualMenu#selectionMenu
+            REPLACE visible WITH { visible: root._menuReady && !pdfHandleManager.dragging && !root.noteToolBusy }
             LOCATE AFTER ALL
             INSERT {
                 ArkControls.ContextualMenu.Button {
@@ -28,7 +30,7 @@ END AFFECT
 ; 2. Adding and deleting a note. The helper may only change the PDF while the document is closed, and the reader
 ;    makes the page entry itself when it opens a PDF that has grown. So: close, ask, reopen, put the pages
 ;    back in their order with the new one last (the reader puts PDF pages before notebook pages), show the note.
-;    The view of the old page stays on a cover meanwhile. (Not a picture of it: grabToImage crashes the reader.)
+;    The screen is held meanwhile ("still"): the panel keeps its picture, and changes once, when all is in place.
 ;
 ;    The note is shown on the bottom third of the screen, over the page that is being read: a second copy of the
 ;    reader's whole page view, so pen, eraser, selection, undo and scrolling are the reader's own.
@@ -44,13 +46,167 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
             LOCATE AFTER ALL
             INSERT {
                 openBeside: (page, link) => notePad.open(page, link)
-                covered: notePad.visible ? notePad.height : 0
+                covered: notePad.on ? notePad.height : 0
                 lifted: notePad.lift
                 liftTo: (end) => notePad.liftTo(end)
+                glyphsFound: (areas, text) => noteTool.answered(areas, text)
+                lineHeld: (line) => noteTool.underlined(line)
             }
         END TRAVERSE
         LOCATE AFTER DeviceSceneView#sceneView
         INSERT {
+            // The note tool: drag the pen over a phrase, and its note opens. It takes the pen away from the page below,
+            // as the reader's own selection handles do; fingers and the note itself are not affected.
+            Item {
+                id: noteTool
+
+                readonly property bool usable: noteLinks.possible && root.linkedNotes.indexOf(root.pdfPage(root.currentPage)) < 0
+                readonly property bool busy: down || !!question || questions.length > 0
+                property bool down: false
+                property bool moved: false
+                property point first                // where the pen came down and where it is now, on the page
+                property point last
+                property var firstWord: null        // the rectangles of the words there
+                property var lastWord: null
+                property point asked
+                property var chosen: null           // what is selected: its rectangles and text
+                property bool ownLine: false        // the last thing drawn is the line that selected the phrase
+                property bool lineDrawn: false
+                property var question: null         // the reader finds text in another thread: one question at a time
+                property var questions: []
+
+                anchors.fill: sceneView
+                readonly property bool on: toolbar.noteTool && usable && !noteLinks.job && !adjustViewPopup.active
+                visible: on
+                onOnChanged: if (!on) { down = false; question = null; questions = []; }
+
+                function ask(quiet, what, then) { questions = questions.concat([{ quiet: quiet, what: what, then: then }]); next(); }
+                function next() {
+                    if (question || !questions.length) { return; }
+                    question = questions[0];
+                    questions = questions.slice(1);
+                    noAnswer.restart();
+                    question.what();
+                }
+                // True if the reader should not show what it found.
+                function answered(areas, text) {
+                    const q = question;
+                    if (!q) { return false; }
+                    noAnswer.stop();
+                    question = null;
+                    if (q.then) { q.then(Array.from(areas), text); }
+                    next();
+                    return q.quiet;
+                }
+                function word(at, then) { ask(true, () => sceneView.controller.selectGlyphWordAtPoint(at), then); }
+
+                // From one end of the phrase to the other, whole words, in whichever direction the pen went.
+                function select(then) {
+                    const line = firstWord ? firstWord.height : 40, down = last.y - first.y;
+                    const onward = Math.abs(down) > line * 0.7 ? down > 0 : last.x >= first.x;
+                    const edge = (box, left, at) => box ? Qt.point(left ? box.x + 1 : box.x + box.width - 1, box.y + box.height / 2) : at;
+                    const a = edge(firstWord, onward, first), b = edge(lastWord, !onward, last);
+                    ask(false, () => sceneView.controller.selectGlyphsFromPositions(a, b), then);
+                }
+
+                function press(at) {
+                    sceneView.endItemSelection();
+                    toolbar.closeFoldout();
+                    questions = [];
+                    first = last = at;
+                    firstWord = lastWord = chosen = null;
+                    moved = false;
+                    down = true;
+                    word(at, (areas) => { firstWord = areas.length ? areas[0] : null; });
+                }
+                // Select up to the word under the pen. The screen changes only when that is another word.
+                function follow(then) {
+                    asked = last;
+                    word(last, (areas) => {
+                        const now = areas.length ? areas[areas.length - 1] : null;
+                        const same = !now || (lastWord && now.x === lastWord.x && now.y === lastWord.y);
+                        if (same && (chosen || !then)) { if (then) { then(); } return; }
+                        lastWord = now;
+                        select((found, text) => { chosen = found.length && text.trim() ? { areas: found, text: text } : null; if (then) { then(); } });
+                    });
+                }
+                function release() {
+                    down = false;
+                    questions = [];
+                    if (!moved) { sceneView.endItemSelection(); return; }
+                    follow(() => {
+                        if (!chosen) { sceneView.endItemSelection(); return; }
+                        noteLinks.areas = chosen.areas;
+                        noteLinks.add(chosen.text);
+                    });
+                }
+
+                // A line that was drawn under words and straightened, with the pen still resting at its end: select the
+                // words. Nothing, when the pen moves on. The line is drawn as always once the pen lifts.
+                function underlined(line) {
+                    questions = [];
+                    ownLine = false;
+                    if (!line) { sceneView.endItemSelection(); return; }
+                    if (!noteLinks.possible || on || line.width < 30 || line.height > line.width * 0.15) { return; }
+                    const y = line.y + line.height / 2;
+                    first = Qt.point(line.x + 4, y - 14);
+                    last = Qt.point(line.x + line.width - 4, y - 14);
+                    firstWord = lastWord = null;
+                    above(first, 3, (a) => above(last, 3, (b) => {
+                        if (!a && !b) { return; }
+                        firstWord = a;
+                        lastWord = b;
+                        // an end between two words: level with the other end
+                        if (!a) { first = Qt.point(first.x, b.y + b.height / 2); }
+                        if (!b) { last = Qt.point(last.x, a.y + a.height / 2); }
+                        select((found, text) => {
+                            ownLine = found.length > 0 && !!text.trim();
+                            lineDrawn = false;
+                            if (!ownLine) { sceneView.endItemSelection(); }
+                        });
+                    }));
+                }
+                Connections {
+                    target: sceneView
+                    function onCompletedStroke() { if (noteTool.lineDrawn) { noteTool.ownLine = false; } noteTool.lineDrawn = true; }
+                    function onPdfTextSelectionModeChanged() { if (!sceneView.pdfTextSelectionMode) { noteTool.ownLine = false; } }
+                }
+                // The word above a point: a line may be drawn close to the letters or well below them.
+                function above(at, tries, then) {
+                    word(at, (areas) => {
+                        if (areas.length) { then(areas[0]); }
+                        else if (tries > 1) { above(Qt.point(at.x, at.y - 14), tries - 1, then); }
+                        else { then(null); }
+                    });
+                }
+
+                Timer { id: noAnswer; interval: 1000; onTriggered: noteTool.answered([], "") }
+                Timer {
+                    interval: 100
+                    repeat: true
+                    running: noteTool.down && noteTool.moved
+                    onTriggered: if (!noteTool.question && noteTool.asked !== noteTool.last) { noteTool.follow(null); }
+                }
+                PenInputBlocker { anchors.fill: parent; manager: root.penInput.surfaceManager }
+                MouseArea {
+                    anchors.fill: parent
+                    property point start
+                    function place(mouse) { return sceneView.tileManager.viewToScene(Qt.point(mouse.x, mouse.y)); }
+                    onPressed: (mouse) => {
+                        // fingers turn pages and scroll, as ever
+                        if (mouse.source === Qt.MouseEventSynthesizedByQt || !sceneView.tileManager || !sceneView.controller) { mouse.accepted = false; return; }
+                        start = Qt.point(mouse.x, mouse.y);
+                        noteTool.press(place(mouse));
+                    }
+                    onPositionChanged: (mouse) => {
+                        if (Math.abs(mouse.x - start.x) + Math.abs(mouse.y - start.y) > 20) { noteTool.moved = true; }
+                        noteTool.last = place(mouse);
+                    }
+                    onReleased: noteTool.release()
+                    onCanceled: { noteTool.down = false; noteTool.questions = []; sceneView.endItemSelection(); }
+                }
+            }
+
             Item {
                 id: notePad
 
@@ -58,17 +214,20 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 property string pageId
                 property bool waiting: false        // for a note that is being added
                 property bool lifted: false         // the page above shows its lower end instead of its upper end
-                readonly property real lift: visible && lifted ? height : 0
+                readonly property real lift: on && lifted ? height : 0
                 property bool inkedLast: false      // the toolbar's undo is for the half that was written on last
 
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                 height: Math.round(parent.height / 3)
-                visible: (page >= 0 || waiting) && !!root.document && !adjustViewPopup.active
+                // What is decided here goes by "on". "visible" is false for everything while the tablet sleeps.
+                readonly property bool on: (page >= 0 || waiting) && !!root.document && !adjustViewPopup.active
+                visible: on
 
                 // A tapped link: notes open here, everything else the way it always did.
                 function open(index, link) {
                     if (root.linkedNotes.indexOf(root.pdfPage(index)) < 0) { return false; }
                     show(index, link);
+                    noteLinks.settle();
                     return true;
                 }
 
@@ -81,7 +240,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
 
                 // `part` of the page above is to stay in sight.
                 function show(index, part) {
-                    const lift = waiting ? lifted : hides(part);
+                    const lift = hides(part);
                     hide();
                     page = index;
                     pageId = root.document.idForPage(index).toString();
@@ -100,7 +259,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
 
                 // A swipe up or down on the page above. True if that was all.
                 function liftTo(end) {
-                    if (!visible || lifted === end) { return false; }
+                    if (!on || lifted === end) { return false; }
                     lifted = end;
                     return true;
                 }
@@ -110,7 +269,11 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     hide();
                     sceneView.displayLinkNotification(to, from);
                     root.openPage(to, DocumentView.ScrollPosition.Save);
+                    noteLinks.settle();
                 }
+
+                // In its place and drawn?
+                readonly property bool ready: page < 0 || (padView.status === SceneView.Active && !padView.isLoading && !inBounds.running)
 
                 // The note's number changes when pages are added or moved, and the note may be deleted.
                 function follow() {
@@ -121,7 +284,8 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
 
                 Connections {
                     target: root
-                    function onDocumentChanged() { if (!root.document) { notePad.hide(); } }
+                    function onInSuspendChanged() { if (root.inSuspend) { still.stop(); } else { inBounds.restart(); } }
+                    function onDocumentChanged() { if (!root.document) { notePad.hide(); if (!noteLinks.job) { toolbar.noteTool = false; } } }
                     function onCurrentPageChanged() { notePad.lifted = false; if (notePad.page >= 0 && root.currentPage === notePad.page) { notePad.hide(); } }
                 }
                 Connections {
@@ -137,7 +301,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
 
                 // The reader lets a page be pushed off the screen. Here that would leave nothing to write on.
                 Connections {
-                    target: notePad.visible ? padView.tileManager : null
+                    target: notePad.on ? padView.tileManager : null
                     ignoreUnknownSignals: true
                     function onTransformChanged() { inBounds.restart(); }
                 }
@@ -146,7 +310,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     interval: 50
                     onTriggered: {
                         const tiles = padView.tileManager;
-                        if (!notePad.visible || !tiles || padView.status !== SceneView.Active || !padView.controller) { return; }
+                        if (!notePad.on || !tiles || padView.status !== SceneView.Active || !padView.controller) { return; }
                         if (padView.gesturing) { restart(); return; }
                         const sheet = padView.controller.primaryContentRect, half = padView.height / tiles.scale / 2;
                         const y = Math.max(sheet.y + half, Math.min(tiles.center.y, sheet.y + sheet.height - half));
@@ -155,7 +319,6 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 }
 
                 Rectangle { anchors.fill: parent; color: "white" }
-                Text { visible: notePad.waiting; anchors.centerIn: parent; text: cover.text; color: "black"; font.pixelSize: 40 }
 
                 DeviceSceneView {
                     id: padView
@@ -181,11 +344,11 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     viewBehavior: root.deviceSceneViewBehavior
                     orientation: root.orientation
                     topOverscrollMargin: 0
-                    gesturesEnabled: notePad.visible && !root.fullscreenSubDialogOpen
+                    gesturesEnabled: notePad.on && !root.fullscreenSubDialogOpen
                     uiVisible: false
                     clickGestureEnabled: !isLoading
                     // The reader would fit the whole page of an e-book into this strip.
-                    onStatusChanged: if (status === SceneView.Active) { padView.sceneView.setFocalPoint(defaultCenter, defaultScale); }
+                    onStatusChanged: if (status === SceneView.Active) { padView.sceneView.setFocalPoint(defaultCenter, defaultScale); inBounds.restart(); }
                     onWidthChanged: if (status === SceneView.Active) { padView.sceneView.setFocalPoint(defaultCenter, defaultScale); }
                     onCompletedStroke: { notePad.inkedLast = true; root.closeQuickSettings(); toolbar.closeFoldout(); }
                     onForceMoveTool: documentViewTools.forceMoveTool = true
@@ -195,6 +358,15 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         controller.cloneAddAndSelectItems(controller.currentLayer, Clipboard.items, 1 / defaultScale,
                             Qt.point(Math.round(position.x), Math.round(position.y)));
                     }
+                }
+
+                // Over the note's page until it is drawn (a hidden page would not be): text turns into grid at once,
+                // with nothing blank between.
+                Rectangle {
+                    anchors { fill: parent; topMargin: padBar.height }
+                    visible: notePad.waiting || (notePad.page >= 0 && padView.isLoading)
+                    color: "white"
+                    Text { anchors.centerIn: parent; text: notePad.waiting ? cover.text : "Opening the note"; color: "black"; font.pixelSize: 40 }
                 }
 
                 Rectangle {
@@ -231,6 +403,13 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
             }
         }
         TRAVERSE Item#_uiContainer > Toolbar#toolbar
+            LOCATE AFTER ALL
+            INSERT {
+                noteToolShown: !!root.document && root.document.fileType !== Document.Notebook
+                noteToolEnabled: noteTool.usable
+                // the pen is for the note, so it is the pen, not the highlighter or the eraser
+                onNoteToolChanged: if (noteTool && documentViewTools.activeTool !== "primary") { toolbar.selectPen("primary"); noteTool = true; }
+            }
             REPLACE undoEnabled WITH { undoEnabled: root.inkController && root.inkController.undoAvailable }
             REPLACE redoEnabled WITH { redoEnabled: root.inkController && root.inkController.redoAvailable }
             REBUILD onUndoSelected
@@ -244,13 +423,21 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 INSERT { root.inkController.redo }
             END REBUILD
         END TRAVERSE
+        ; The page number would come and go on top of the note with every page.
+        TRAVERSE Item#_uiContainer > Background#pageLabel
+            REPLACE visible WITH {
+                visible: ((pageLabelTimer.running && !notePad.on) || pageSlider.visible)
+                    && !pageSlider.pageThumbnailVisible
+                    && !pages.visible && !hwcDialog.visible && !sceneView.hwcSelectionTool.visible && !searchResultsProgress.visible && !notificationBar.visible && !adjustViewPopup.visible
+            }
+        END TRAVERSE
         TRAVERSE Epaper.ScreenModeItem
             REPLACE mode WITH { mode: visible ? (sceneView.globalScreenMode ?? padView.globalScreenMode) : Epaper.ScreenModeItem.UI }
-            REPLACE visible WITH { visible: sceneView.globalScreenMode != undefined || (notePad.visible && padView.globalScreenMode != undefined) }
+            REPLACE visible WITH { visible: sceneView.globalScreenMode != undefined || (notePad.on && padView.globalScreenMode != undefined) }
         END TRAVERSE
         LOCATE AFTER ALL
         INSERT {
-            readonly property var inkController: notePad.visible && notePad.inkedLast && padView.controller ? padView.controller : sceneController
+            readonly property var inkController: notePad.on && notePad.inkedLast && padView.controller ? padView.controller : sceneController
 
             // The pages of the PDF that are linked notes: for taps on links, and for the page overview (sections 4 and 5).
             property var linkedNotes: []
@@ -264,6 +451,8 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 id: noteLinks
 
                 readonly property string run: "file:///run/notelinks/"
+                readonly property bool possible: !!root.document && !root.document.isNotepage(root.currentPage)
+                    && (root.document.fileType === Document.Pdf || root.document.fileType === Document.Ebook)
                 property var job: null
                 property var listing: null
                 property var areas: []          // of the selected text, one for each line, in scene units
@@ -294,28 +483,45 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         from: root.currentPage,
                         pages: pageIds(root.document),
                         lift: notePad.hides(areas[areas.length - 1]),
+                        notes: root.linkedNotes,
+                        drawn: false,
                         waits: 0,
-                        state: "closing"
+                        state: "panel"
                     };
                     job.request = [job.id, job.doc, root.currentPageId.toString(),
                         areas.map(a => [a.x, a.y, a.width, a.height].join(" ")).join(";"),
                         text.replace(/\s+/g, " ").trim()].join("\n") + "\n";
+                    const line = noteTool.ownLine && noteTool.lineDrawn && sceneView.controller.undoAvailable;
+                    noteTool.ownLine = false;
                     sceneView.endItemSelection();
-                    begin("Adding a note page");
+                    if (line) { sceneView.controller.undo(); }
+                    cover.text = "Adding a note page";
+                    notePad.hide();
+                    notePad.waiting = true;
+                    notePad.lifted = job.lift;
+                    steps.start();
                 }
 
-                function begin(text) {
-                    notePad.hide();
-                    cover.text = text;
+                // From here on the screen does not change until everything is in place. The cover is there in case the
+                // reader draws after all, and keeps taps and ink off the closed document.
+                function begin() {
+                    still.hold();
+                    cover.on = true;
                     root._saveScrollPosition();
                     sceneView.endItemSelection();
-                    // The view on the screen moves to the cover before the reader takes it down.
-                    cover.still = sceneView.sceneView;
-                    sceneView.sceneView = null;
-                    if (cover.still) { cover.still.parent = cover; cover.still.y = job.lift ? -notePad.height : 0; }
-                    cover.visible = true;
                     root.close();
+                    job.waits = 0;
+                    job.state = "closing";
                     steps.start();
+                }
+
+                // Let the screen go once the pages that are to be seen have been drawn.
+                // `fresh`: a page that was just added is only drawn once the screen goes on; being in place is enough.
+                function settle(fresh) {
+                    still.hold();
+                    settled.fresh = !!fresh;
+                    settled.waits = 0;
+                    settled.restart();
                 }
 
                 // Ask which pages are notes. This only reads the PDF, so the document stays open.
@@ -359,11 +565,18 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     };
                     job.request = [job.id, job.doc, "remove " + notes.join(" ")].join("\n") + "\n";
                     root.pageSelection.clear();
-                    begin("Deleting the note");
+                    cover.text = "Deleting the note";
+                    begin();
                 }
 
                 function step() {
                     job.waits++;
+                    if (job.state === "panel") {
+                        // the selection is gone and the panel is on the screen
+                        if ((job.drawn && !sceneView.isLoading) || job.waits > 5) { begin(); }
+                        return;
+                    }
+                    if (job.waits % 5 === 0) { still.hold(); }
                     if (job.state === "closing") {
                         // asynchronous on purpose: a synchronous PUT leaves an empty file
                         const r = new XMLHttpRequest();
@@ -382,12 +595,10 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         }
                         else if (job.waits > 1200) { finish("error no answer from the helper"); }
                     } else if (job.state === "letting go") {
-                        if (cover.still) { cover.still.document = null; }
-                        if (job.waits >= 3) { reopen(); }
+                        reopen();
                     } else if (job.state === "opening") {
                         const doc = root.document;
                         if (!doc || doc.id.toString() !== job.doc) { end(); return; }
-                        if (!job.victims && (!root.isLoading || job.waits > 50)) { uncover(); }
                         if (job.victims) {
                             if (root.isLoading && job.waits < 50) { return; }
                             const ids = pageIds(doc);
@@ -406,8 +617,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         } else if (!job.again && job.waits > 60 && !root.isLoading) {
                             // it opened the old PDF after all: once more
                             job.again = true;
-                            begin("Adding a note page");
-                            job.waits = 0;
+                            begin();
                             job.state = "letting go";
                         } else if (job.waits > 600) {
                             warn("The note page was added at the end of the document");
@@ -425,13 +635,13 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     } else if (job.state === "ordering") {
                         const doc = root.document;
                         if (!doc || doc.id.toString() !== job.doc) { end(); return; }
-                        if (!root.isLoading || job.waits > 50) { uncover(); }
                         if (job.moving && job.waits < 50) { return; }
                         if (job.moves < 50 && order(doc, pageIds(doc), job.pages)) { job.moves++; job.waits = 0; return; }
                         const at = doc.pageForId(job.note);
-                        uncover();
+                        const notes = job.notes.concat([root.pdfPage(at)]);
                         notePad.show(at, Qt.rect(0, 0, 0, 0));
-                        end();
+                        notePad.lifted = job.lift;
+                        end(notes);
                     }
                 }
 
@@ -454,8 +664,6 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     const entry = Library.entryForId(job.doc);
                     // the reader may have been taken elsewhere meanwhile; leave it there
                     if (!entry || root.document) { end(); return; }
-                    // The view on the cover holds the old PDF, and while anything does, the reader opens that one again.
-                    if (cover.still) { cover.still.document = null; }
                     job.entry = entry;
                     job.answer = answer;
                     job.waits = 0;
@@ -469,15 +677,39 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     job.state = "opening";
                 }
 
-                // Show the document again; a note that is still on its way keeps its place.
-                function uncover() {
-                    if (!cover.visible) { return; }
-                    cover.visible = false;
-                    if (job && !job.victims) { notePad.waiting = true; notePad.lifted = job.lift; }
-                    if (cover.still) { cover.still.destroy(); cover.still = null; }
+                // `notes`: the pages that are notes now, if that is known
+                function end(notes) {
+                    steps.stop();
+                    job = null;
+                    cover.on = false;
+                    if (notePad.waiting) { notePad.hide(); }
+                    if (notes) { root.linkedNotes = notes; } else { list(); }
+                    settle(!!notes);
                 }
 
-                function end() { steps.stop(); job = null; uncover(); if (notePad.waiting) { notePad.hide(); } list(); }
+                Connections {
+                    target: window
+                    enabled: !!noteLinks.job && noteLinks.job.state === "panel"
+                    function onFrameSwapped() { if (noteLinks.job) { noteLinks.job.drawn = true; } }
+                }
+
+                Timer {
+                    id: settled
+                    property int waits: 0
+                    property bool fresh: false
+                    interval: 40
+                    repeat: true
+                    onTriggered: {
+                        waits++;
+                        const drawn = notePad.ready && !sceneView.isLoading;
+                        const placed = !sceneView.isLoading && (notePad.page < 0 || (padView.status === SceneView.Active && !inBounds.running));
+                        if ((waits > 1 && drawn) || (fresh && waits > 1 && placed) || waits > 60) {
+                            stop();
+                            still.stop();
+                            console.warn("notelinks: screen held " + waits * interval + " ms" + (drawn ? "" : placed ? ", note drawn after" : ", too long"));
+                        }
+                    }
+                }
 
                 Timer {
                     id: steps
@@ -508,8 +740,14 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     target: sceneView.pdfTextSelection
                     when: !!sceneView.pdfTextSelection
                     property: "notesAvailable"
-                    value: !!root.document && !root.document.isNotepage(root.currentPage)
-                        && (root.document.fileType === Document.Pdf || root.document.fileType === Document.Ebook)
+                    value: noteLinks.possible
+                }
+
+                Binding {
+                    target: sceneView.pdfTextSelection
+                    when: !!sceneView.pdfTextSelection
+                    property: "noteToolBusy"
+                    value: noteTool.busy
                 }
 
                 Connections {
@@ -528,11 +766,11 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 Rectangle {
                     id: cover
                     property string text
-                    property var still: null
+                    property bool on: false
                     parent: root.parent && root.parent.parent ? root.parent.parent : root
                     anchors.fill: parent
                     z: 1000
-                    visible: false
+                    visible: on
                     color: "white"
                     Rectangle {
                         z: 1
@@ -542,7 +780,17 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         Rectangle { width: parent.width; height: 3; color: "black" }
                         Text { anchors.centerIn: parent; text: cover.text; color: "black"; font.pixelSize: 40 }
                     }
-                    MouseArea { anchors.fill: parent; z: 2 }    // no taps on what is below
+                    MouseArea { anchors.fill: parent; z: 2 }
+                    PenInputBlocker { anchors.fill: parent; manager: root.penInput.surfaceManager }
+                }
+
+                // Holds the screen. It lets go by itself if nobody renews it, so that nothing can freeze the tablet.
+                Epaper.RenderBlocker {
+                    id: still
+                    parent: cover.parent
+                    reason: "notelinks"
+                    deadline: 8000       // reopening a large PDF keeps the reader busy for seconds
+                    function hold() { if (!root.inSuspend) { start(); } }
                 }
             }
         }
@@ -601,6 +849,8 @@ AFFECT /qml/device/view/documentview/DeviceSceneView.qml
     TRAVERSE FocusScope#root
         LOCATE BEFORE ALL
         INSERT {
+            property var glyphsFound: null          // (rectangles, text) => true if they are not to be shown
+            property var lineHeld: null             // (rectangle of a straightened line the pen still rests on, or null when it moves on)
             property var openBeside: null           // (page, link's rectangle on the page) => true if that was all
             // A view that lies partly under something else. It keeps its size, and with that its scale. The reader does
             // not scroll a page past its edge, so the owner moves the whole view up to show the lower end.
@@ -644,6 +894,16 @@ AFFECT /qml/device/view/documentview/DeviceSceneView.qml
             LOCATE BEFORE ALL
             INSERT { if (root.covered > 0 && scale === 1 && tileManager.scale < defaultScale * 1.01) { return; } }
         END REBUILD
+        TRAVERSE Component#snapHandlerComponent > SnapHandler#snapHandler
+            LOCATE AFTER ALL
+            INSERT { onHeld: (line) => { if (root.lineHeld) { root.lineHeld(line); } } }
+        END TRAVERSE
+        TRAVERSE Connections[!onGlyphsSelected]
+            REBUILD onGlyphsSelected
+                LOCATE BEFORE { pdfTextSelectionRoot.active = true }
+                INSERT { if (root.glyphsFound && root.glyphsFound(areas, text)) { return; } }
+            END REBUILD
+        END TRAVERSE
         REBUILD goToPageId
             LOCATE AFTER { const enablePreloading = }
             REMOVE { true }
@@ -667,6 +927,99 @@ AFFECT /qml/device/view/documentview/SceneViewGestures.qml
                     return;
                 }
             }
+        END REBUILD
+    END TRAVERSE
+END AFFECT
+
+; 7. The button of the note tool, behind the reader's own tools. Its list of tools is compiled in, so the button stands
+;    next to that list. A tap on a pen, the eraser or the selection tool ends the note tool.
+AFFECT /qt/qml/xofm/libs/toolbar/qml/Toolbar.qml
+    TRAVERSE FocusScope#root
+        LOCATE BEFORE ALL
+        INSERT {
+            property bool noteTool: false
+            property bool noteToolShown: false
+            property bool noteToolEnabled: false
+        }
+        REPLACE showableToolsCount WITH {
+            readonly property int showableToolsCount: Math.floor(Math.max(innerWidth, innerHeight) / ArkTokens.Style.variable.controlsHeight.large) - (noteToolShown ? 2 : 1)
+        }
+        TRAVERSE Item#toolbar > GridLayout#toolLayout
+            LOCATE AFTER Repeater#editingTools
+            INSERT {
+                ArkControls.ToolButton {
+                    id: noteButton
+                    objectName: "noteButton"
+                    visible: root.noteToolShown && root.expanded
+                    enabled: root.noteToolEnabled
+                    state: !enabled ? "disabled" : root.noteTool ? "selected" : "idle"
+                    topInset: root.position === ToolbarPositioner.Position.Top ? -root.gestureMargin : 0
+                    bottomInset: root.position === ToolbarPositioner.Position.Bottom ? -root.gestureMargin : 0
+                    antialiasing: root.antialiasing
+                    focusPolicy: Qt.NoFocus
+                    iconSource: "qrc:/ark/icons/note"
+                    onClicked: { root.closeFoldout(); root.noteTool = !root.noteTool; }
+                }
+            }
+        END TRAVERSE
+        REBUILD onRequestPenSelect
+            LOCATE BEFORE { root._select(penTool, mode) }
+            INSERT {
+                if (root.noteTool && mode === Toolbar.SelectMode.Activate) {
+                    root.noteTool = false;
+                    // back to the same pen: do not open its menu as well
+                    if (penTool === root.selectedTool) { root.selectedPen = penTool; return; }
+                }
+            }
+        END REBUILD
+    END TRAVERSE
+END AFFECT
+
+; One lit button at a time: while the note tool is on, the pen that writes in the note is not shown as chosen.
+AFFECT /qt/qml/xofm/libs/toolbar/qml/ToolbarTool.qml
+    TRAVERSE Loader#root > Component#toolbarButton > ArkControls.ToolButton
+        REPLACE state WITH {
+            state: !enabled ? "disabled" : (root.selected || root.implicitlySelected) && !(root.toolbar.noteTool && root.sticky === true) ? "selected" : "idle"
+        }
+    END TRAVERSE
+END AFFECT
+
+; 8. Draw a line and hold: the reader straightens it. Hold on for another second: the words above it are selected.
+AFFECT /qml/device/view/documentview/SnapHandler.qml
+    TRAVERSE ShapesOverlay#snapHandler
+        LOCATE AFTER ALL
+        INSERT {
+            signal held(var line)
+            property point restsAt
+            property bool wasHeld: false
+            function rest(pos) {
+                restsAt = pos;
+                if (wasHeld) { wasHeld = false; held(null); }
+                restTimer.restart();
+            }
+            Timer {
+                id: restTimer
+                interval: 1000
+                onTriggered: {
+                    if (!snapHandler.active) { return; }
+                    snapHandler.wasHeld = true;
+                    snapHandler.held(snapHandler.lastLine().boundingRect);
+                }
+            }
+            Connections {
+                target: penHandler
+                function onGestureMoved(pos) {
+                    if (Math.abs(pos.x - restsAt.x) + Math.abs(pos.y - restsAt.y) > 25) { snapHandler.rest(pos); }
+                }
+            }
+        }
+        REBUILD startGesture
+            LOCATE BEFORE { gestureData = data }
+            INSERT { snapHandler.wasHeld = false; snapHandler.rest(data.pos); }
+        END REBUILD
+        REBUILD resetSnap
+            LOCATE BEFORE { snapImageTimer.stop() }
+            INSERT { restTimer.stop(); }
         END REBUILD
     END TRAVERSE
 END AFFECT
