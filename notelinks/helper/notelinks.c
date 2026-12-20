@@ -29,6 +29,7 @@
 #define UNIT (72.0f / 226.0f)             // points per scene unit; scene x = 0 is the middle of the page
 #define NOTE_W (1620 * UNIT)              // a note page is exactly one Paper Pro screen,
 #define NOTE_H (2160 * UNIT)              // or the reader would scale what is written on it
+#define SQUARE 45                         // engineering paper: 5 squares to the inch, every fifth line stronger
 #define LABEL_SIZE 10
 #define LABEL_X 60
 #define LABEL_Y 34
@@ -160,6 +161,27 @@ static float draw_label(fz_context *ctx, fz_device *dev, fz_matrix ctm, const ch
     return x;
 }
 
+// The squares of the note page. Lines fill whole pixels of the screen, or they would look uneven. Two passes, so
+// that the stronger lines lie on top.
+static void draw_grid(fz_context *ctx, fz_device *dev) {
+    int strong, i, side;
+    for (strong = 0; strong < 2; strong++) {
+        float grey = strong ? 0.62f : 0.8f;
+        fz_path *path = fz_new_path(ctx);
+        fz_try(ctx) {
+            for (side = 0; side < 2; side++)
+                for (i = 1; i * SQUARE < (side ? 2160 : 1620); i++) {
+                    float at = (i * SQUARE - strong) * UNIT, end = (i * SQUARE + 1) * UNIT;
+                    if ((i % 5 == 0) != strong) continue;
+                    if (side) fz_rectto(ctx, path, 0, at, NOTE_W, end); else fz_rectto(ctx, path, at, 0, end, NOTE_H);
+                }
+            fz_fill_path(ctx, dev, path, 0, fz_identity, fz_device_gray(ctx), &grey, 1, fz_default_color_params);
+        }
+        fz_always(ctx) fz_drop_path(ctx, path);
+        fz_catch(ctx) fz_rethrow(ctx);
+    }
+}
+
 // Append a note page that links back to page `from`; returns its number.
 static int add_note_page(fz_context *ctx, pdf_document *doc, int from, const char *phrase) {
     fz_rect box = fz_make_rect(0, 0, NOTE_W, NOTE_H);
@@ -169,6 +191,7 @@ static int add_note_page(fz_context *ctx, pdf_document *doc, int from, const cha
     snprintf(label, sizeof label, "< p. %d: %s", from + 1, phrase);
     fz_try(ctx) {
         dev = pdf_page_write(ctx, doc, box, &res, &contents);
+        draw_grid(ctx, dev);
         width = draw_label(ctx, dev, fz_identity, label, NOTE_W - 2 * LABEL_X);
         fz_close_device(ctx, dev);
         obj = pdf_add_page(ctx, doc, box, 0, res, contents);

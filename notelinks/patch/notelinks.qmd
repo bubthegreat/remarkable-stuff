@@ -27,13 +27,232 @@ END AFFECT
 
 ; 2. Adding and deleting a note. The helper may only change the PDF while the document is closed, and the reader
 ;    makes the page entry itself when it opens a PDF that has grown. So: close, ask, reopen, put the pages
-;    back in their order with the new one last (the reader puts PDF pages before notebook pages), jump. A blank page covers the library
-;    meanwhile. (Not a picture of the old page: grabToImage crashes the reader.)
+;    back in their order with the new one last (the reader puts PDF pages before notebook pages), show the note.
+;    The view of the old page stays on a cover meanwhile. (Not a picture of it: grabToImage crashes the reader.)
+;
+;    The note is shown on the bottom third of the screen, over the page that is being read: a second copy of the
+;    reader's whole page view, so pen, eraser, selection, undo and scrolling are the reader's own.
 AFFECT /qml/device/view/documentview/DocumentView.qml
     TRAVERSE FocusScope#root
+        TRAVERSE DeviceSceneView#sceneView
+            REPLACE anchors.topMargin WITH {
+                anchors.topMargin: adjustViewPopup.active ? adjustViewPopup.topMargin : -notePad.lift
+            }
+            REPLACE anchors.bottomMargin WITH {
+                anchors.bottomMargin: adjustViewPopup.active ? adjustViewPopup.bottomMargin : notePad.lift
+            }
+            LOCATE AFTER ALL
+            INSERT {
+                openBeside: (page, link) => notePad.open(page, link)
+                covered: notePad.visible ? notePad.height : 0
+                lifted: notePad.lift
+                liftTo: (end) => notePad.liftTo(end)
+            }
+        END TRAVERSE
+        LOCATE AFTER DeviceSceneView#sceneView
+        INSERT {
+            Item {
+                id: notePad
+
+                property int page: -1
+                property string pageId
+                property bool waiting: false        // for a note that is being added
+                property bool lifted: false         // the page above shows its lower end instead of its upper end
+                readonly property real lift: visible && lifted ? height : 0
+                property bool inkedLast: false      // the toolbar's undo is for the half that was written on last
+
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                height: Math.round(parent.height / 3)
+                visible: (page >= 0 || waiting) && !!root.document && !adjustViewPopup.active
+
+                // A tapped link: notes open here, everything else the way it always did.
+                function open(index, link) {
+                    if (root.linkedNotes.indexOf(root.pdfPage(index)) < 0) { return false; }
+                    show(index, link);
+                    return true;
+                }
+
+                // Would a note hide this part of the page above?
+                function hides(part) {
+                    if (!sceneView.tileManager || !(part.height > 0)) { return false; }
+                    const seen = sceneView.tileManager.sceneToView(part);
+                    return seen.y + seen.height + 40 > sceneView.height - height;
+                }
+
+                // `part` of the page above is to stay in sight.
+                function show(index, part) {
+                    const lift = waiting ? lifted : hides(part);
+                    hide();
+                    page = index;
+                    pageId = root.document.idForPage(index).toString();
+                    padView.goToPage(index);
+                    lifted = lift;
+                }
+
+                function hide() {
+                    if (page >= 0) { padView.close(); }
+                    waiting = false;
+                    page = -1;
+                    pageId = "";
+                    inkedLast = false;
+                    lifted = false;
+                }
+
+                // A swipe up or down on the page above. True if that was all.
+                function liftTo(end) {
+                    if (!visible || lifted === end) { return false; }
+                    lifted = end;
+                    return true;
+                }
+
+                function fullPage() {
+                    const to = page, from = root.currentPage;
+                    hide();
+                    sceneView.displayLinkNotification(to, from);
+                    root.openPage(to, DocumentView.ScrollPosition.Save);
+                }
+
+                // The note's number changes when pages are added or moved, and the note may be deleted.
+                function follow() {
+                    if (page < 0 || !root.document) { return; }
+                    const now = root.document.pageForId(pageId);
+                    if (now < 0) { hide(); } else { page = now; }
+                }
+
+                Connections {
+                    target: root
+                    function onDocumentChanged() { if (!root.document) { notePad.hide(); } }
+                    function onCurrentPageChanged() { notePad.lifted = false; if (notePad.page >= 0 && root.currentPage === notePad.page) { notePad.hide(); } }
+                }
+                Connections {
+                    target: root.document
+                    ignoreUnknownSignals: true
+                    function onPageMapChanged() { notePad.follow(); }
+                    function onPageCountChanged() { notePad.follow(); }
+                }
+                Connections {
+                    target: sceneView
+                    function onCompletedStroke() { notePad.inkedLast = false; }
+                }
+
+                // The reader lets a page be pushed off the screen. Here that would leave nothing to write on.
+                Connections {
+                    target: notePad.visible ? padView.tileManager : null
+                    ignoreUnknownSignals: true
+                    function onTransformChanged() { inBounds.restart(); }
+                }
+                Timer {
+                    id: inBounds
+                    interval: 50
+                    onTriggered: {
+                        const tiles = padView.tileManager;
+                        if (!notePad.visible || !tiles || padView.status !== SceneView.Active || !padView.controller) { return; }
+                        if (padView.gesturing) { restart(); return; }
+                        const sheet = padView.controller.primaryContentRect, half = padView.height / tiles.scale / 2;
+                        const y = Math.max(sheet.y + half, Math.min(tiles.center.y, sheet.y + sheet.height - half));
+                        if (Math.abs(y - tiles.center.y) > 1) { padView.sceneView.setFocalPoint(Qt.point(tiles.center.x, y), tiles.scale); }
+                    }
+                }
+
+                Rectangle { anchors.fill: parent; color: "white" }
+                Text { visible: notePad.waiting; anchors.centerIn: parent; text: cover.text; color: "black"; font.pixelSize: 40 }
+
+                DeviceSceneView {
+                    id: padView
+                    visible: !notePad.waiting
+                    anchors { fill: parent; topMargin: padBar.height }
+                    clip: true
+                    document: notePad.page >= 0 ? root.document : null
+                    inset: true
+                    openBeside: (page, link) => { root.openPage(page, DocumentView.ScrollPosition.Save); return true; }
+                    analytics: root.analytics
+                    runningOnDevice: DeviceApp.runningOnDevice
+                    viewWidth: width
+                    viewHeight: height
+                    penInput: root.penInput
+                    penClose: root.penClose
+                    quickBrowseMode: false
+                    backgroundFilterState: "off"
+                    selectionToolMode: root.selectionToolMode
+                    toolbar: toolbar
+                    toolSet: root.toolSet
+                    colorProfile: root.colorProfile
+                    extraViewGestures: null
+                    viewBehavior: root.deviceSceneViewBehavior
+                    orientation: root.orientation
+                    topOverscrollMargin: 0
+                    gesturesEnabled: notePad.visible && !root.fullscreenSubDialogOpen
+                    uiVisible: false
+                    clickGestureEnabled: !isLoading
+                    // The reader would fit the whole page of an e-book into this strip.
+                    onStatusChanged: if (status === SceneView.Active) { padView.sceneView.setFocalPoint(defaultCenter, defaultScale); }
+                    onWidthChanged: if (status === SceneView.Active) { padView.sceneView.setFocalPoint(defaultCenter, defaultScale); }
+                    onCompletedStroke: { notePad.inkedLast = true; root.closeQuickSettings(); toolbar.closeFoldout(); }
+                    onForceMoveTool: documentViewTools.forceMoveTool = true
+                    onCloseToolbarFoldout: toolbar.closeFoldout()
+                    onPasteFromStroke: (position) => {
+                        if (Clipboard.lastCopiedType !== Clipboard.Items || !Clipboard.hasItems) { return; }
+                        controller.cloneAddAndSelectItems(controller.currentLayer, Clipboard.items, 1 / defaultScale,
+                            Qt.point(Math.round(position.x), Math.round(position.y)));
+                    }
+                }
+
+                Rectangle {
+                    id: padBar
+                    width: parent.width
+                    height: 84
+                    color: "white"
+                    Rectangle { width: parent.width; height: 3; color: "black" }
+                    MouseArea { anchors.fill: parent }      // no taps and no ink on what is below
+                    PenInputBlocker { anchors.fill: parent; manager: root.penInput.surfaceManager }
+                    Row {
+                        visible: !notePad.waiting
+                        anchors { right: parent.right; rightMargin: 20 + (toolbar.shown && toolbar.position === ToolbarPositioner.Position.Right ? toolbar.innerWidth : 0); verticalCenter: parent.verticalCenter }
+                        Repeater {
+                            model: ["Full page", "Close"]
+                            Item {
+                                id: padButton
+                                required property string modelData
+                                width: label.width + 60
+                                height: padBar.height
+                                Text { id: label; anchors.centerIn: parent; text: padButton.modelData; color: "black"; font.pixelSize: 32 }
+                                MouseArea {
+                                    anchors.fill: parent
+                                    onClicked: (mouse) => {
+                                        // a hand that rests there while the pen writes is not a tap
+                                        if (root.penClose && mouse.source === Qt.MouseEventSynthesizedByQt) { return; }
+                                        if (padButton.modelData === "Close") { notePad.hide(); } else { notePad.fullPage(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        TRAVERSE Item#_uiContainer > Toolbar#toolbar
+            REPLACE undoEnabled WITH { undoEnabled: root.inkController && root.inkController.undoAvailable }
+            REPLACE redoEnabled WITH { redoEnabled: root.inkController && root.inkController.redoAvailable }
+            REBUILD onUndoSelected
+                LOCATE BEFORE { sceneController.undo }
+                REMOVE LOCATED
+                INSERT { root.inkController.undo }
+            END REBUILD
+            REBUILD onRedoSelected
+                LOCATE BEFORE { sceneController.redo }
+                REMOVE LOCATED
+                INSERT { root.inkController.redo }
+            END REBUILD
+        END TRAVERSE
+        TRAVERSE Epaper.ScreenModeItem
+            REPLACE mode WITH { mode: visible ? (sceneView.globalScreenMode ?? padView.globalScreenMode) : Epaper.ScreenModeItem.UI }
+            REPLACE visible WITH { visible: sceneView.globalScreenMode != undefined || (notePad.visible && padView.globalScreenMode != undefined) }
+        END TRAVERSE
         LOCATE AFTER ALL
         INSERT {
-            // For the page overview (sections 4 and 5): the pages of the PDF that are linked notes.
+            readonly property var inkController: notePad.visible && notePad.inkedLast && padView.controller ? padView.controller : sceneController
+
+            // The pages of the PDF that are linked notes: for taps on links, and for the page overview (sections 4 and 5).
             property var linkedNotes: []
             function pdfPage(index) {
                 const map = root.document.redirectionPageMap;
@@ -74,6 +293,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         doc: root.document.id.toString(),
                         from: root.currentPage,
                         pages: pageIds(root.document),
+                        lift: notePad.hides(areas[areas.length - 1]),
                         waits: 0,
                         state: "closing"
                     };
@@ -85,7 +305,14 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 }
 
                 function begin(text) {
+                    notePad.hide();
                     cover.text = text;
+                    root._saveScrollPosition();
+                    sceneView.endItemSelection();
+                    // The view on the screen moves to the cover before the reader takes it down.
+                    cover.still = sceneView.sceneView;
+                    sceneView.sceneView = null;
+                    if (cover.still) { cover.still.parent = cover; cover.still.y = job.lift ? -notePad.height : 0; }
                     cover.visible = true;
                     root.close();
                     steps.start();
@@ -154,9 +381,13 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                             finish("error the note helper is not running");
                         }
                         else if (job.waits > 1200) { finish("error no answer from the helper"); }
+                    } else if (job.state === "letting go") {
+                        if (cover.still) { cover.still.document = null; }
+                        if (job.waits >= 3) { reopen(); }
                     } else if (job.state === "opening") {
                         const doc = root.document;
                         if (!doc || doc.id.toString() !== job.doc) { end(); return; }
+                        if (!job.victims && (!root.isLoading || job.waits > 50)) { uncover(); }
                         if (job.victims) {
                             if (root.isLoading && job.waits < 50) { return; }
                             const ids = pageIds(doc);
@@ -172,6 +403,12 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                             job.waits = 0;
                             job.moves = 0;
                             job.state = "ordering";
+                        } else if (!job.again && job.waits > 60 && !root.isLoading) {
+                            // it opened the old PDF after all: once more
+                            job.again = true;
+                            begin("Adding a note page");
+                            job.waits = 0;
+                            job.state = "letting go";
                         } else if (job.waits > 600) {
                             warn("The note page was added at the end of the document");
                             end();
@@ -188,15 +425,13 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     } else if (job.state === "ordering") {
                         const doc = root.document;
                         if (!doc || doc.id.toString() !== job.doc) { end(); return; }
+                        if (!root.isLoading || job.waits > 50) { uncover(); }
                         if (job.moving && job.waits < 50) { return; }
                         if (job.moves < 50 && order(doc, pageIds(doc), job.pages)) { job.moves++; job.waits = 0; return; }
                         const at = doc.pageForId(job.note);
-                        sceneView.displayLinkNotification(at, job.from);
-                        root.openPage(at, DocumentView.ScrollPosition.Save);
-                        job.waits = 0;
-                        job.state = "showing";
-                    } else if (job.state === "showing") {
-                        if ((job.waits > 1 && !root.isLoading) || job.waits > 30) { end(); }
+                        uncover();
+                        notePad.show(at, Qt.rect(0, 0, 0, 0));
+                        end();
                     }
                 }
 
@@ -219,13 +454,30 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     const entry = Library.entryForId(job.doc);
                     // the reader may have been taken elsewhere meanwhile; leave it there
                     if (!entry || root.document) { end(); return; }
-                    root.openDocumentOnPage(entry, job.from);
-                    if (answer !== "ok") { warn((job.victims ? "Note not deleted: " : "Note not added: ") + answer.replace("error ", "")); end(); return; }
+                    // The view on the cover holds the old PDF, and while anything does, the reader opens that one again.
+                    if (cover.still) { cover.still.document = null; }
+                    job.entry = entry;
+                    job.answer = answer;
+                    job.waits = 0;
+                    job.state = "letting go";
+                }
+
+                function reopen() {
+                    root.openDocumentOnPage(job.entry, job.from);
+                    if (job.answer !== "ok") { warn((job.victims ? "Note not deleted: " : "Note not added: ") + job.answer.replace("error ", "")); end(); return; }
                     job.waits = 0;
                     job.state = "opening";
                 }
 
-                function end() { steps.stop(); job = null; cover.visible = false; }
+                // Show the document again; a note that is still on its way keeps its place.
+                function uncover() {
+                    if (!cover.visible) { return; }
+                    cover.visible = false;
+                    if (job && !job.victims) { notePad.waiting = true; notePad.lifted = job.lift; }
+                    if (cover.still) { cover.still.destroy(); cover.still = null; }
+                }
+
+                function end() { steps.stop(); job = null; uncover(); if (notePad.waiting) { notePad.hide(); } list(); }
 
                 Timer {
                     id: steps
@@ -239,6 +491,12 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     interval: 100
                     repeat: true
                     onTriggered: noteLinks.listStep()
+                }
+
+                // A document was opened: which of its pages are notes?
+                Connections {
+                    target: root
+                    function onDocumentChanged() { root.linkedNotes = []; if (root.document && !noteLinks.job) { noteLinks.list(); } }
                 }
 
                 Connections {
@@ -270,13 +528,21 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 Rectangle {
                     id: cover
                     property string text
+                    property var still: null
                     parent: root.parent && root.parent.parent ? root.parent.parent : root
                     anchors.fill: parent
                     z: 1000
                     visible: false
                     color: "white"
-                    Text { anchors.centerIn: parent; text: cover.text; color: "black"; font.pixelSize: 40 }
-                    MouseArea { anchors.fill: parent }          // no taps on what is below
+                    Rectangle {
+                        z: 1
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: Math.round(parent.height / 3)
+                        color: "white"
+                        Rectangle { width: parent.width; height: 3; color: "black" }
+                        Text { anchors.centerIn: parent; text: cover.text; color: "black"; font.pixelSize: 40 }
+                    }
+                    MouseArea { anchors.fill: parent; z: 2 }    // no taps on what is below
                 }
             }
         }
@@ -325,6 +591,82 @@ AFFECT /qml/device/view/documentview/Pages.qml
             LOCATE BEFORE { DocumentController.deletePages(document.id, pageSelection.pages); }
             REMOVE LOCATED
             INSERT { documentView.deletePagesAndLinks(pageSelection.pages); }
+        END REBUILD
+    END TRAVERSE
+END AFFECT
+
+; 6. The reader's page view: let a tapped link be answered by its owner, and let a view lie inside the
+;    screen.
+AFFECT /qml/device/view/documentview/DeviceSceneView.qml
+    TRAVERSE FocusScope#root
+        LOCATE BEFORE ALL
+        INSERT {
+            property var openBeside: null           // (page, link's rectangle on the page) => true if that was all
+            // A view that lies partly under something else. It keeps its size, and with that its scale. The reader does
+            // not scroll a page past its edge, so the owner moves the whole view up to show the lower end.
+            property real covered: 0
+            property real lifted: 0
+            property var liftTo: null               // (lower end?) => true if that was all
+            property bool inset: false              // a view inside the screen: only its own page, and no swipes from the screen's top edge
+        }
+        REPLACE defaultScale WITH {
+            readonly property real defaultScale: status != SceneView.Active || !controller ? 1 : inset ? width / controller.primaryContentRect.width : sceneView.defaultScale
+        }
+        REPLACE penScale WITH {
+            readonly property real penScale: status != SceneView.Active || !controller ? 1 : inset ? defaultScale : sceneView.penScale
+        }
+        REPLACE defaultCenter WITH {
+            readonly property point defaultCenter: status != SceneView.Active || !controller ? Qt.point(0, 0)
+                : inset ? Qt.point(controller.primaryContentRect.x + controller.primaryContentRect.width / 2, controller.primaryContentRect.y + height / defaultScale / 2)
+                : sceneView.defaultCenter
+        }
+        REBUILD availableSceneRect
+            LOCATE BEFORE { const availableHeight }
+            INSERT {
+                if (root.covered > 0) {
+                    const at = (side) => toolbar.shown && toolbar.position === side;
+                    const left = at(ToolbarPositioner.Position.Left) ? toolbar.innerWidth : 0;
+                    const right = at(ToolbarPositioner.Position.Right) ? toolbar.innerWidth : 0;
+                    const top = at(ToolbarPositioner.Position.Top) ? toolbar.innerHeight : 0;
+                    return Qt.rect(left, root.lifted + top, root.width - left - right, root.height - root.covered - top);
+                }
+            }
+        END REBUILD
+        REBUILD scrollDown
+            LOCATE BEFORE ALL
+            INSERT { if (root.liftTo && root.liftTo(true)) { return; } }
+        END REBUILD
+        REBUILD scrollUp
+            LOCATE BEFORE ALL
+            INSERT { if (root.liftTo && root.liftTo(false)) { return; } }
+        END REBUILD
+        REBUILD updateDragAndZoom
+            LOCATE BEFORE ALL
+            INSERT { if (root.covered > 0 && scale === 1 && tileManager.scale < defaultScale * 1.01) { return; } }
+        END REBUILD
+        REBUILD goToPageId
+            LOCATE AFTER { const enablePreloading = }
+            REMOVE { true }
+            INSERT { !root.inset }
+        END REBUILD
+    END TRAVERSE
+END AFFECT
+
+AFFECT /qml/device/view/documentview/SceneViewGestures.qml
+    TRAVERSE TouchArea#touchArea
+        REPLACE edgeSize WITH { readonly property real edgeSize: view && view.inset ? 0 : pixelsPerCm }
+    END TRAVERSE
+    TRAVERSE TouchArea#touchArea > TouchAreaClickFilter#touchClick
+        REBUILD onClick
+            LOCATE BEFORE { view.displayLinkNotification }
+            INSERT {
+                if (view.openBeside && view.openBeside(linkedPage, tileManager.viewToScene(linkRect))) {
+                    inversionOverlay.invert(linkRect);
+                    touchMultipleClickTimeout.reset();
+                    reset();
+                    return;
+                }
+            }
         END REBUILD
     END TRAVERSE
 END AFFECT

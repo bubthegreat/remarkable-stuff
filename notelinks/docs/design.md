@@ -13,11 +13,30 @@ Not in this version: notebooks (they have no PDF to hold a link) and recognising
 2. It writes `/run/notelinks/request`. The helper makes a new PDF with one more page and the two links,
    checks it, and renames it over the old one.
 3. The patch reopens the document, waits for the page that was not there before, puts the pages back in the
-   order they had with the new one last, and jumps to it. The reader itself sorts PDF pages before notebook
+   order they had with the new one last, and shows it on the bottom third. The reader itself sorts PDF pages before notebook
    pages whenever a PDF grows, older notes included.
 
-A blank page with "Adding a note page" covers the library while the document is closed. A picture of the old
-page would be nicer, but `grabToImage` crashes the reader.
+A cover hides the library while the document is closed: the view of the old page, taken from the reader before it
+throws it away, and "Adding a note page" where the note will be. (`grabToImage` would crash the reader.) That view
+holds the old PDF open, and while anything does, the reader opens the old one again and never sees the new page. So
+the view lets go of it a moment before the document is reopened, and if the page still does not appear, the patch
+closes and opens once more.
+
+## The note on the bottom third
+
+- **A second copy of the reader's page view** (`DeviceSceneView`), so pen, eraser, selection and scrolling are the
+  reader's own, and so is saving. Each view has its own pen area. Both may show the same page; they share its ink.
+- **The page above keeps its size.** A smaller view would change its scale, because the reader fits e-books to the
+  height of the view. The reader also does not scroll a page past its edge. So the whole view moves up by a third to
+  show its lower end (`lifted`), which happens by itself when the phrase would be hidden.
+- **The note is always fitted to the width**, also in e-books. The pen's width depends on that scale too.
+- **No swipes from the top edge in the note.** In the reader they close the document or open the settings.
+- The helper lists the notes of a document when it is opened. A tapped link to one of them opens here; all other
+  links jump as before. Until the list is there, so do these.
+- The squares are part of the PDF page, so they show on other devices too. 45 pixels make 5 to the inch.
+
+Considered: making the note the real page and showing the book as a look-only view above it. That needs only one pen
+area, but nothing could be selected in the book while a note is open.
 
 ## How a note is deleted
 

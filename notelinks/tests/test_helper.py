@@ -91,6 +91,19 @@ def test_note_page_with_links_both_ways(tablet, version):
     assert tablet.links(0) == tablet.links(2) == []
 
 
+def test_note_page_is_engineering_paper(tablet):
+    assert tablet.add() == "17 ok"
+    page = pymupdf.open(tablet.pdf)[3]
+    pix = page.get_pixmap(matrix=pymupdf.Matrix(1 / UNIT, 1 / UNIT), colorspace=pymupdf.csGRAY)      # as on the screen
+    assert (pix.width, pix.height) == (1620, 2160)
+    row = [pix.pixel(x, 1100)[0] for x in range(1620)]        # between two lines: only the upright ones cross it
+    lines = [x for x in range(1, 1620) if row[x] < 250 and row[x - 1] >= 250]
+    assert lines == [x - (x % 225 == 0) for x in range(45, 1620, 45)]         # small squares, evenly spaced
+    assert min(row[224:226]) < min(row[44:46]) and min(row) > 100             # every fifth is stronger; none hides ink
+    column = [pix.pixel(700, y)[0] for y in range(2160)]
+    assert sum(column[y] < 250 and column[y - 1] >= 250 for y in range(1, 2160)) == 47
+
+
 @pytest.mark.parametrize("version", [1, 2])
 def test_page_numbers_follow_added_notebook_pages(tablet, version):
     tablet.describe(version, [0, -1, 1, 2])
