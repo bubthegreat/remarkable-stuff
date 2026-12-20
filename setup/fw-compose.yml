@@ -1,0 +1,4 @@
+# For check-firmware.sh: its virtual tablet has no ports on this computer, so it can run beside the others.
+services:
+  tablet:
+    ports: !reset []

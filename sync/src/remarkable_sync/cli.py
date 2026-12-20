@@ -8,6 +8,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import copy
 import glob
 import logging
 import sys
@@ -142,6 +143,10 @@ def _run_down(remarkable, drive, root_id, documents, args, state) -> int:
 def _run_up(remarkable, drive, root_id, documents, args, state) -> int:
     if not isinstance(drive, FilesystemDrive):
         raise SystemExit("push is filesystem-only in phase 1; drop --use-api")
+    if args.dry_run:
+        # A dry push changes nothing that is kept: it works on a copy, so the pull
+        # that ran before it can still be saved (and a dry run cannot warm a cold state).
+        state = copy.deepcopy(state)
     cold = not state.pairings  # no prior pairings => can't tell new from deleted
     now = time.time()
     state.prune_tombstones(now=now)
@@ -199,8 +204,7 @@ def _cmd_sync_up(args: argparse.Namespace) -> int:
     drive, root_id = _make_drive_backend(args)
     state, state_dir = _load_state_for(root_id)
     failed = _run_up(remarkable, drive, root_id, documents, args, state)
-    if not args.dry_run:
-        save_state(state, state_dir)
+    save_state(state, state_dir)
     return 1 if failed else 0
 
 
@@ -209,8 +213,7 @@ def _sync_once(remarkable, drive, root_id, args) -> int:
     state, state_dir = _load_state_for(root_id)
     down_failed = _run_down(remarkable, drive, root_id, documents, args, state)
     up_failed = _run_up(remarkable, drive, root_id, documents, args, state)
-    if not args.dry_run:
-        save_state(state, state_dir)
+    save_state(state, state_dir)  # the pull really ran, dry run or not
     return down_failed or up_failed
 
 
@@ -224,8 +227,7 @@ def _push_only(remarkable, drive, root_id, documents, args) -> None:
     """Push Drive changes using a cached device manifest — no fresh walk."""
     state, state_dir = _load_state_for(root_id)
     _run_up(remarkable, drive, root_id, documents, args, state)
-    if not args.dry_run:
-        save_state(state, state_dir)
+    save_state(state, state_dir)
 
 
 def _cmd_unblock(args: argparse.Namespace) -> int:
@@ -305,8 +307,7 @@ def _cmd_watch(args: argparse.Namespace) -> int:
                     state, state_dir = _load_state_for(root_id)
                     _run_down(remarkable, drive, root_id, documents, args, state)
                     _run_up(remarkable, drive, root_id, documents, args, state)
-                    if not args.dry_run:
-                        save_state(state, state_dir)
+                    save_state(state, state_dir)  # the pull really ran
                     # Record the device state AFTER our own push, so it isn't seen
                     # as an external change next tick.
                     new_hash, _g, _s = remarkable.get_root()
@@ -381,7 +382,7 @@ def main(argv: list[str] | None = None) -> int:
                        help="parallel workers for downloading files (keep modest to avoid throttling)")
 
     def add_push_flags(p: argparse.ArgumentParser) -> None:
-        p.add_argument("--dry-run", action="store_true", help="print planned pushes without writing")
+        p.add_argument("--dry-run", action="store_true", help="print planned pushes without writing (a pull in the same run still happens)")
         p.add_argument("--confirm", action="store_true", help="proceed with pushes from a cold/empty state")
 
     def add_render_flag(p: argparse.ArgumentParser) -> None:

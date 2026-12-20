@@ -25,6 +25,8 @@ class Canvas : public QQuickPaintedItem {
     Q_PROPERTY(int zoomPercent READ zoomPercent NOTIFY viewChanged)
     Q_PROPERTY(QString selectMode READ selectMode WRITE setSelectMode NOTIFY toolChanged)     // "box" or "lasso"
     Q_PROPERTY(QString connector READ connector WRITE setConnector NOTIFY toolChanged)       // the style of new connectors
+    Q_PROPERTY(bool locked READ locked NOTIFY selectionChanged)            // something selected is locked
+    Q_PROPERTY(bool group READ isGroup NOTIFY selectionChanged)            // one group is selected
 public:
     explicit Canvas(QQuickItem *parent = nullptr);
     ~Canvas() override;
@@ -58,6 +60,8 @@ public:
     Q_INVOKABLE void redo();
     Q_INVOKABLE void showPage(int i);
     Q_INVOKABLE void addPage();
+    Q_INVOKABLE QStringList pageNames() const;
+    Q_INVOKABLE void renamePage(int i, const QString &name);
     Q_INVOKABLE void fit(double most = 4);                     // all there is, as large as it goes, but not over this zoom
     Q_INVOKABLE void zoomBy(double factor);
     Q_INVOKABLE void place(const QString &style, double w, double h, const QString &label);
@@ -69,6 +73,11 @@ public:
     Q_INVOKABLE void setSeeThrough(bool on);
     Q_INVOKABLE void fill(const QString &colour, const QString &border);   // keeps it see-through if it is
     Q_INVOKABLE void unselect();
+    Q_INVOKABLE void groupSelected();
+    Q_INVOKABLE void ungroupSelected();
+    bool isGroup() const;
+    bool locked() const;
+    Q_INVOKABLE void setLocked(bool on);
     Q_INVOKABLE QString styleOf(const QString &key) const;     // of the first selected cell
     Q_INVOKABLE void style(const QVariantMap &values);         // sets these for what is selected
     Q_INVOKABLE QString label() const;
@@ -105,15 +114,22 @@ protected:
     void geometryChange(const QRectF &now, const QRectF &before) override;
 
 private:
-    enum class Act { None, Pressed, Pan, Move, Resize, Connect, Place, Rubber, Ink, Erase };
+    enum class Act { None, Pressed, Pan, Move, Resize, Connect, Reconnect, Place, Rubber, Ink, Erase };
     void render(const QRectF &screenArea = {});                // draws the diagram into m_scene
     void documentChanged();
     void select(const QSet<QString> &ids);
     void setView(double zoom, QPointF pan);
     QRectF screenRect(const QRectF &page) const { return {toScreen(page.topLeft()), page.size() * m_zoom}; }
-    int handleAt(QPointF at, double reach) const;              // 0-7 around the shape, 10-13 the connector arrows, -1 none
+    int handleAt(QPointF at, double reach) const;              // 0-7 around the shape, 10-13 the connector arrows, 20-21 the ends of a connector, -1 none
     QRectF selectionBox() const;                               // on the page
     QPointF arrowPlace(int side) const;
+    QPointF sideMiddle(const Cell &c, int side) const;          // on the screen; -1 the middle
+    void drawDrop(QPainter *p, QPointF from, const Cell *except) const;     // a connector being pulled, and where it can end
+    struct Guide { bool x = false, y = false; QPointF shift; };
+    Guide guide(const QRectF &r, int xs, int ys);              // lines up with the shapes around it; xs, ys: which edges (1 2 4)
+    QString grouped(const QString &id) const;
+    QRectF dropShape(QPointF at) const;                        // where a connector let go in the open makes a shape                  // what a tap there takes: a whole group at first
+    bool anyLocked() const;
     int sideAt(const Cell &c, QPointF screen) const;           // the side of the shape that this is close to, -1 for its middle
     void drawGrid(QPainter &p, const QRectF &page) const;
     QString pick(QPointF page, double slack) const;
@@ -152,6 +168,7 @@ private:
     QPointF m_start, m_last; QString m_pressedOn; int m_handle = -1;
     QRectF m_box;                                              // the new place of the shape while resizing or placing
     QList<QPolygonF> m_routes;                                 // connectors while moving or resizing
+    QList<QLineF> m_guides;                                    // what lines up, while moving or resizing
     QString m_connectFrom; int m_connectSide = -1;             // the arrow that was pulled, or the side that was touched
     struct { QString style, label; double w = 100, h = 100; } m_place;
 

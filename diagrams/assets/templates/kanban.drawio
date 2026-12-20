@@ -1,0 +1,40 @@
+<mxfile host="remarkable-diagrams">
+  <diagram id="kanban" name="Page-1">
+    <mxGraphModel dx="800" dy="1000" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="0" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="col1" value="To do" style="swimlane;html=1;collapsible=0;startSize=40;fontSize=16;verticalAlign=middle;fillColor=#f8cecc;strokeColor=#b85450;" vertex="1" parent="1">
+          <mxGeometry x="40" y="40" width="240" height="480" as="geometry"/>
+        </mxCell>
+        <mxCell id="col1card1" value="Task" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;" vertex="1" parent="col1">
+          <mxGeometry x="20" y="60" width="200" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="col1card2" value="Task" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;" vertex="1" parent="col1">
+          <mxGeometry x="20" y="150" width="200" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="col1card3" value="Task" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;" vertex="1" parent="col1">
+          <mxGeometry x="20" y="240" width="200" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="col2" value="Doing" style="swimlane;html=1;collapsible=0;startSize=40;fontSize=16;verticalAlign=middle;fillColor=#fff2cc;strokeColor=#d6b656;" vertex="1" parent="1">
+          <mxGeometry x="300" y="40" width="240" height="480" as="geometry"/>
+        </mxCell>
+        <mxCell id="col2card1" value="Task" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;" vertex="1" parent="col2">
+          <mxGeometry x="20" y="60" width="200" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="col2card2" value="Task" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;" vertex="1" parent="col2">
+          <mxGeometry x="20" y="150" width="200" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="col3" value="Done" style="swimlane;html=1;collapsible=0;startSize=40;fontSize=16;verticalAlign=middle;fillColor=#d5e8d4;strokeColor=#82b366;" vertex="1" parent="1">
+          <mxGeometry x="560" y="40" width="240" height="480" as="geometry"/>
+        </mxCell>
+        <mxCell id="col3card1" value="Task" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;" vertex="1" parent="col3">
+          <mxGeometry x="20" y="60" width="200" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell id="col3card2" value="Task" style="rounded=1;whiteSpace=wrap;html=1;arcSize=10;" vertex="1" parent="col3">
+          <mxGeometry x="20" y="150" width="200" height="70" as="geometry"/>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

@@ -67,3 +67,45 @@ def test_unblock_missing_path_fails(tmp_path):
     _drive_with_state(tmp_path, "a.pdf", b"x", {})
     rc = main(["unblock", "nope.pdf", "--drive-path", str(tmp_path)])
     assert rc == 1
+
+
+def _fake_sync_run(tmp_path, monkeypatch, dry_run):
+    """One `sync` with a pull that records a fetch and a push that records a pairing."""
+    import argparse
+
+    from remarkable_sync import cli
+    from remarkable_sync.sync.state import Pairing, SyncState, load_state, save_state, state_dir_for
+    from remarkable_sync.sync.up import UpStats
+
+    root = tmp_path / "remarkable"
+    root.mkdir()
+    save_state(SyncState(), state_dir_for(root))
+
+    def pull(remarkable, drive, root_id, documents, args, state):
+        state.fetched["doc-a"] = "hash-a"
+        return 0
+
+    def push(remarkable, drive, root_id, documents, drive_files, state, **kw):
+        state.pairings["Made Up/plan.pdf"] = Pairing("c", "doc-b")
+        state.tombstones["gone"] = 1.0
+        return UpStats()
+
+    monkeypatch.setattr(cli, "_load_documents", lambda *a: [])
+    monkeypatch.setattr(cli, "_run_down", pull)
+    monkeypatch.setattr(cli, "sync_up", push)
+    args = argparse.Namespace(manifest=str(tmp_path / "m.json"), limit=0, workers=1,
+                              dry_run=dry_run, confirm=False)
+    cli._sync_once(None, cli.FilesystemDrive(root), str(root), args)
+    return load_state(state_dir_for(root))
+
+
+def test_dry_run_sync_keeps_what_the_pull_did(tmp_path, monkeypatch):
+    state = _fake_sync_run(tmp_path, monkeypatch, dry_run=True)
+    assert state.fetched == {"doc-a": "hash-a"}
+    assert state.pairings == {} and "gone" not in state.tombstones
+
+
+def test_sync_keeps_pull_and_push(tmp_path, monkeypatch):
+    state = _fake_sync_run(tmp_path, monkeypatch, dry_run=False)
+    assert state.fetched == {"doc-a": "hash-a"}
+    assert "Made Up/plan.pdf" in state.pairings

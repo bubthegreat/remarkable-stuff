@@ -72,6 +72,9 @@ QString Document::pageName(int i) const {
     auto d = m_pages.value(i) ? diagramOf(m_file, m_pages[i]) : Node::Ptr();
     return d ? d->attr(u"name", QString("Page %1").arg(i + 1)) : QString();
 }
+void Document::setPageName(int i, const QString &name) {
+    if (auto d = m_pages.value(i) ? diagramOf(m_file, m_pages[i]) : Node::Ptr(); d && !name.trimmed().isEmpty()) d->set("name", name.trimmed());
+}
 void Document::showPage(int i) { if (i >= 0 && i < m_pages.size()) { m_page = i; rebuild(); } }
 void Document::addPage() {
     m_file->children.append(newDiagram(QString("Page-%1").arg(m_pages.size() + 1)));
@@ -393,6 +396,59 @@ QString Document::addShape(const QString &style, const QRectF &rect, const QStri
     return id;
 }
 
+// Bends and loose ends of a connector are in the coordinates of its parent
+static void shiftPoints(const Node::Ptr &geometry, QPointF by) {
+    if (!geometry) return;
+    for (auto &n : geometry->children) {
+        if (n->name == u"mxPoint" && n->attr(u"as") != u"offset") { n->set("x", n->number(u"x") + by.x()); n->set("y", n->number(u"y") + by.y()); }
+        if (n->attr(u"as") == u"points") for (auto &p : n->children) { p->set("x", p->number(u"x") + by.x()); p->set("y", p->number(u"y") + by.y()); }
+    }
+}
+
+QString Document::group(const QSet<QString> &ids) {
+    const Cell *first = nullptr;
+    for (auto &c : m_cells) if (ids.contains(c.id) && c.vertex) { first = &c; break; }
+    if (!first) return {};
+    const QString parent = first->parent;
+    QSet<QString> in;                                          // the shapes with that parent, and connectors between them
+    QRectF box;
+    for (auto &c : m_cells) if (ids.contains(c.id) && c.vertex && c.parent == parent) { in.insert(c.id); box = box.isNull() ? c.rect : box.united(c.rect); }
+    for (auto &c : m_cells) if (c.edge && c.parent == parent && (ids.contains(c.id) || (in.contains(c.source) && in.contains(c.target)))) in.insert(c.id);
+    const QString id = addShape("group;", box, "");
+    begin();
+    Cell &g = m_cells[m_index[id]];
+    setParent(g, parent);
+    setRect(g, box);
+    for (auto &m : m_cells) {                                  // in their order, in front of the group
+        if (!in.contains(m.id)) continue;
+        const QRectF at = m.rect;
+        setParent(m, id);
+        if (m.vertex) setRect(m, at); else shiftPoints(m.node->child(u"mxGeometry"), origin(parent) - box.topLeft());
+    }
+    end();
+    mergeSteps();
+    return id;
+}
+
+QSet<QString> Document::ungroup(const QString &id) {
+    const Cell *g = find(id);
+    if (!g || !isGroup(*g)) return {};
+    const QString parent = g->parent;
+    const QPointF from = g->rect.topLeft() - origin(parent);
+    QSet<QString> out;
+    begin();
+    for (auto &c : m_cells) if (c.parent == id) {
+        Cell &m = m_cells[m_index[c.id]];
+        const QRectF at = m.rect;
+        setParent(m, parent);
+        if (m.vertex) setRect(m, at); else shiftPoints(m.node->child(u"mxGeometry"), from);
+        out.insert(c.id);
+    }
+    root()->children.removeIf([&](const Node::Ptr &n) { return n->attr(u"id") == id; });
+    end();
+    return out;
+}
+
 QString Document::addGroup(const QRectF &rect) {
     const QString parent = containerAt(rect.center());
     QList<QString> inside;
@@ -411,17 +467,21 @@ QString Document::addGroup(const QRectF &rect) {
     return id;
 }
 
+// Which side of the shape an end is on, the way draw.io stores it: exitX/Y for the source, entryX/Y for the target
+static QString withSide(QString text, const QString &end, int side) {
+    for (const char *k : {"X", "Y", "Dx", "Dy", "Perimeter"}) text = Style::with(text, end + k, {});
+    if (side < 0 || side > 3) return text;
+    static const char *x[4] = {"0.5", "1", "0.5", "0"}, *y[4] = {"0", "0.5", "1", "0.5"};
+    text = Style::with(text, end + "X", x[side]); text = Style::with(text, end + "Y", y[side]);
+    text = Style::with(text, end + "Dx", "0"); return Style::with(text, end + "Dy", "0");
+}
+
 QString Document::connect(const QString &from, const QString &to, const QString &style, int fromSide, int toSide, QPointF fromPoint, QPointF toPoint) {
     if ((!from.isEmpty() && !find(from)) || (!to.isEmpty() && !find(to)) || (from.isEmpty() && to.isEmpty() && QLineF(fromPoint, toPoint).length() < 1)) return {};
     const QString parent = !from.isEmpty() && !to.isEmpty() ? commonParent(from, to) : firstLayer();
     QString text = style;
-    auto fix = [&](const QString &end, int side) {             // the way draw.io stores it
-        if (side < 0 || side > 3) return;
-        static const char *x[4] = {"0.5", "1", "0.5", "0"}, *y[4] = {"0", "0.5", "1", "0.5"};
-        text = Style::with(text, end + "X", x[side]); text = Style::with(text, end + "Y", y[side]);
-        text = Style::with(text, end + "Dx", "0"); text = Style::with(text, end + "Dy", "0");
-    };
-    fix("exit", fromSide); fix("entry", toSide);
+    if (fromSide >= 0) text = withSide(text, "exit", fromSide);
+    if (toSide >= 0) text = withSide(text, "entry", toSide);
     begin();
     auto n = newCell(parent);
     n->set("value", QString()); n->set("style", text); n->set("edge", QString("1"));
@@ -434,6 +494,20 @@ QString Document::connect(const QString &from, const QString &to, const QString 
     const QString id = n->attr(u"id");
     end();
     return id;
+}
+
+void Document::reconnect(const QString &edge, bool sourceEnd, const QString &to, int side, QPointF point) {
+    const Cell *e = find(edge);
+    if (!e || !e->edge || (!to.isEmpty() && (!find(to) || to == edge))) return;
+    begin();
+    Cell &c = m_cells[m_index[edge]];
+    const QString which = sourceEnd ? "source" : "target";
+    c.styleText = withSide(c.styleText, sourceEnd ? "exit" : "entry", to.isEmpty() ? -1 : side);
+    c.node->set("style", c.styleText);
+    // The parent stays: draw.io does not need it to hold both ends, and the bends are in its coordinates
+    if (to.isEmpty()) { c.node->remove(which); setPoint(makeGeometry(c.node), which + "Point", point - origin(c.parent)); }
+    else c.node->set(which, to);
+    end();
 }
 
 void Document::move(const QSet<QString> &ids, QPointF by) {

@@ -6,6 +6,7 @@
 #include "sketch.h"
 #include "trace.h"
 #include <QDateTime>
+#include <array>
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonArray>
@@ -191,6 +192,8 @@ void Canvas::redo() {
     } else if (m_doc.canRedo()) { storeInk(); m_lastCell.clear(); m_doc.redo(); documentChanged(); }
 }
 void Canvas::showPage(int i) { if (i < 0 || i >= pages()) return; leaveCloseUp(); select({}); storeInk(); m_doc.showPage(i); forgetInk(); fit(); emit changed(); }
+QStringList Canvas::pageNames() const { QStringList n; for (int i = 0; i < pages(); i++) n << m_doc.pageName(i); return n; }
+void Canvas::renamePage(int i, const QString &name) { m_doc.setPageName(i, name); m_unsaved = true; m_saveTimer.start(); emit changed(); }
 void Canvas::addPage() { leaveCloseUp(); select({}); storeInk(); forgetInk(); m_doc.addPage(); documentChanged(); fit(); }
 
 // ---- View
@@ -340,9 +343,65 @@ int Canvas::sideAt(const Cell &c, QPointF at) const {
     for (int i = 0; i < 4; i++) if (const double d = QLineF(sides[i], at).length(); d < least) { least = d; best = i; }
     return QLineF(m, at).length() < least ? -1 : best;
 }
+QPointF Canvas::sideMiddle(const Cell &c, int side) const {
+    const QRectF r = screenRect(c.rect); const QPointF m = r.center();
+    return side == 0 ? QPointF(m.x(), r.top()) : side == 1 ? QPointF(r.right(), m.y()) : side == 2 ? QPointF(m.x(), r.bottom()) : side == 3 ? QPointF(r.left(), m.y()) : m;
+}
+void Canvas::drawDrop(QPainter *p, QPointF from, const Cell *except) const {
+    QPointF end = m_last;
+    if (auto to = m_doc.shapeAt(toPage(m_last), 12 / m_zoom); to && to != except) {      // where it can end
+        p->drawRect(screenRect(to->rect).adjusted(-6, -6, 6, 6));
+        const int side = sideAt(*to, m_last);
+        for (int i = 0; i < 4; i++) { p->setBrush(i == side ? accent : QColor(Qt::white)); p->drawEllipse(sideMiddle(*to, i), 11, 11); }
+        p->setBrush(Qt::NoBrush);
+        if (side >= 0) end = sideMiddle(*to, side);
+    }
+    p->drawLine(from, end);
+}
+// As in draw.io: a connector let go in the open makes a shape like the one it comes from, there
+QRectF Canvas::dropShape(QPointF at) const {
+    const Cell *from = m_doc.find(m_connectFrom);
+    if (!from || !from->isShape() || Document::isContainer(*from) || Document::isGroup(*from) || QLineF(m_start, at).length() <= 14) return {};
+    const QPointF c = toPage(at);
+    const QRectF r(snapped(c.x() - from->rect.width() / 2), snapped(c.y() - from->rect.height() / 2), from->rect.width(), from->rect.height());
+    return r.intersects(from->rect) ? QRectF() : r;
+}
+
+// draw.io's guides: an edge or middle of what is dragged that comes within a few pixels of one of a shape nearby
+// lines up with it, and a dashed line shows that. Where nothing lines up, the caller puts it on the grid.
+Canvas::Guide Canvas::guide(const QRectF &r, int xs, int ys) {
+    m_guides.clear();
+    Guide g;
+    const double reach = 10 / m_zoom;
+    const QRectF seen = QRectF(toPage({0, 0}), toPage({width(), height()})).normalized();
+    auto three = [](double a, double b) { return std::array<double, 3>{a, (a + b) / 2, b}; };
+    const auto mx = three(r.left(), r.right()), my = three(r.top(), r.bottom());
+    double bx = reach, by = reach; const Cell *wx = nullptr, *wy = nullptr; double lx = 0, ly = 0;
+    for (auto &c : m_doc.cells()) {
+        if (!c.isShape() || !c.visible || Document::isGroup(c) || m_selection.contains(c.id) || m_doc.within(c.id, m_selection) || !seen.intersects(c.rect)) continue;
+        const auto tx = three(c.rect.left(), c.rect.right()), ty = three(c.rect.top(), c.rect.bottom());
+        for (int i = 0; i < 3; i++) for (int j = 0; j < 3; j++) {
+            if (xs >> i & 1 && std::abs(tx[j] - mx[i]) < bx) { bx = std::abs(tx[j] - mx[i]); g.shift.setX(tx[j] - mx[i]); lx = tx[j]; wx = &c; }
+            if (ys >> i & 1 && std::abs(ty[j] - my[i]) < by) { by = std::abs(ty[j] - my[i]); g.shift.setY(ty[j] - my[i]); ly = ty[j]; wy = &c; }
+        }
+    }
+    g.x = wx; g.y = wy;
+    const QRectF at = r.translated(g.shift);
+    if (wx) m_guides << QLineF(lx, std::min(at.top(), wx->rect.top()) - 20, lx, std::max(at.bottom(), wx->rect.bottom()) + 20);
+    if (wy) m_guides << QLineF(std::min(at.left(), wy->rect.left()) - 20, ly, std::max(at.right(), wy->rect.right()) + 20, ly);
+    return g;
+}
+
 int Canvas::handleAt(QPointF at, double reach) const {
     const QString kind = selected();
-    if ((kind != "shape" && kind != "ink") || !m_closeUp.isEmpty()) return -1;
+    if (!m_closeUp.isEmpty() || anyLocked()) return -1;
+    if (kind == "connector") {                                 // its ends, to take somewhere else
+        const Cell *c = m_doc.find(*m_selection.begin());
+        if (!c || c->route.size() < 2) return -1;
+        const double a = QLineF(toScreen(c->route.first()), at).length(), b = QLineF(toScreen(c->route.last()), at).length();
+        return std::min(a, b) >= reach ? -1 : a <= b ? 20 : 21;
+    }
+    if ((kind != "shape" && kind != "ink") || isGroup()) return -1;
     const QRectF r = screenRect(selectionBox());
     int best = -1; double least = reach;
     for (int i = 0; i < 8; i++) {
@@ -371,6 +430,8 @@ void Canvas::drawOverlay(QPainter *p) {
     if (m_act == Act::Move || m_act == Act::Resize || m_act == Act::Place) {
         p->setPen(QPen(Qt::gray, 2));
         for (auto &r : m_routes) { QPolygonF s; for (auto &q : r) s << toScreen(q); p->drawPolyline(s); }
+        p->setPen(QPen(accent, 1, Qt::DashLine));
+        for (auto &g : m_guides) p->drawLine(toScreen(g.p1()), toScreen(g.p2()));
         p->setPen(dashed);
         if (m_act == Act::Move) { for (auto &id : m_selection) if (auto c = m_doc.find(id)) p->drawRect(screenRect(c->rect.translated(m_box.topLeft()))); }
         else p->drawRect(screenRect(m_box));
@@ -381,23 +442,19 @@ void Canvas::drawOverlay(QPainter *p) {
         if (selectMode() == "lasso") p->drawPolyline(m_lasso + QPolygonF{m_last}); else p->drawRect(QRectF(m_start, m_last).normalized());
         return;
     }
+    if (m_act == Act::Reconnect) {
+        if (const Cell *e = m_doc.find(*m_selection.begin()); e && e->route.size() > 1) {
+            p->setPen(QPen(accent, 3));
+            drawDrop(p, toScreen(m_handle == 20 ? e->route.last() : e->route.first()), nullptr);
+        }
+        return;
+    }
     if (m_act == Act::Connect || !m_connectFrom.isEmpty()) {
         if (auto from = m_doc.find(m_connectFrom)) {
-            auto middle = [&](const Cell &c, int side) {
-                const QRectF r = screenRect(c.rect); const QPointF m = r.center();
-                return side == 0 ? QPointF(m.x(), r.top()) : side == 1 ? QPointF(r.right(), m.y()) : side == 2 ? QPointF(m.x(), r.bottom()) : side == 3 ? QPointF(r.left(), m.y()) : m;
-            };
             p->setPen(QPen(accent, 3)); p->drawRect(screenRect(from->rect).adjusted(-6, -6, 6, 6));
             if (m_act == Act::Connect) {
-                QPointF end = m_last;
-                if (auto to = m_doc.shapeAt(toPage(m_last), 12 / m_zoom, {}); to && to != from) {       // where it can end
-                    p->drawRect(screenRect(to->rect).adjusted(-6, -6, 6, 6));
-                    const int side = sideAt(*to, m_last);
-                    for (int i = 0; i < 4; i++) { p->setBrush(i == side ? accent : QColor(Qt::white)); p->drawEllipse(middle(*to, i), 11, 11); }
-                    p->setBrush(Qt::NoBrush);
-                    if (side >= 0) end = middle(*to, side);
-                }
-                p->drawLine(middle(*from, m_connectSide), end);
+                drawDrop(p, sideMiddle(*from, m_connectSide), from);
+                if (const QRectF r = dropShape(m_last); !r.isNull() && !m_doc.shapeAt(toPage(m_last), 12 / m_zoom)) { p->setPen(dashed); p->drawRect(screenRect(r)); }
             }
         }
         return;
@@ -410,7 +467,14 @@ void Canvas::drawOverlay(QPainter *p) {
         else { p->setPen(dashed); p->drawRect(screenRect(c->rect).adjusted(-2, -2, 2, 2)); }
     }
     const QString kind = selected();
-    if (kind != "shape" && kind != "ink") return;
+    if (anyLocked()) return;
+    if (kind == "connector") {                                 // its ends can be taken elsewhere
+        const Cell *c = m_doc.find(*m_selection.begin());
+        p->setPen(thin); p->setBrush(Qt::white);
+        if (c && c->route.size() > 1) for (QPointF q : {c->route.first(), c->route.last()}) p->drawEllipse(toScreen(q), 14, 14);
+        return;
+    }
+    if ((kind != "shape" && kind != "ink") || isGroup()) return;
     const QRectF r = screenRect(selectionBox());
     p->setPen(thin); p->setBrush(Qt::white);
     for (int i = 0; i < 8; i++) {
@@ -436,6 +500,29 @@ void Canvas::select(const QSet<QString> &ids) {
     emit selectionChanged();
 }
 void Canvas::unselect() { select({}); }
+void Canvas::groupSelected() {
+    storeInk();
+    if (m_selection.size() < 2 || anyLocked()) return;
+    if (const QString id = m_doc.group(m_selection); !id.isEmpty()) { m_selection = {id}; documentChanged(); }
+}
+void Canvas::ungroupSelected() {
+    storeInk();
+    if (!isGroup() || anyLocked()) return;
+    m_selection = m_doc.ungroup(*m_selection.begin());
+    documentChanged();
+}
+bool Canvas::isGroup() const { const Cell *c = m_selection.size() == 1 ? m_doc.find(*m_selection.begin()) : nullptr; return c && Document::isGroup(*c); }
+bool Canvas::anyLocked() const {
+    for (auto &id : m_selection) if (const Cell *c = m_doc.find(id); c && Document::isLocked(*c)) return true;
+    return false;
+}
+bool Canvas::locked() const { return anyLocked(); }
+void Canvas::setLocked(bool on) {                              // draw.io's own "locked": it stays where it is, as it is
+    storeInk();
+    if (m_selection.isEmpty()) return;
+    m_doc.setStyle(m_selection, "locked", on ? "1" : "");
+    documentChanged();
+}
 void Canvas::setTool(const QString &t) {
     storeInk();
     m_connectFrom.clear(); m_act = Act::None; m_lastCell.clear();
@@ -448,7 +535,13 @@ void Canvas::place(const QString &style, double w, double h, const QString &labe
     m_place = {style, label, w, h};
     setTool("place");
 }
-void Canvas::deleteSelected() { storeInk(); if (m_selection.isEmpty()) return; m_doc.remove(m_selection); documentChanged(); }
+void Canvas::deleteSelected() {
+    storeInk();
+    QSet<QString> ids;
+    for (auto &id : m_selection) if (const Cell *c = m_doc.find(id); c && !Document::isLocked(*c)) ids.insert(id);
+    if (ids.isEmpty()) return;
+    m_doc.remove(ids); documentChanged();
+}
 void Canvas::duplicateSelected() {
     storeInk();
     const auto copies = m_doc.duplicate(m_selection, {20, 20});
@@ -512,13 +605,19 @@ void Canvas::setLabel(const QString &text) {
 QString Canvas::pick(QPointF p, double slack) const {
     if (auto c = m_doc.inkAt(p, slack)) {                      // handwriting on a shape is part of the shape
         auto owner = m_doc.find(c->parent);
-        return owner && owner->vertex ? owner->id : c->id;
+        return grouped(owner && owner->vertex ? owner->id : c->id);
     }
     auto shape = m_doc.shapeAt(p);
-    if (shape && !Document::isContainer(*shape)) return shape->id;
-    if (auto e = m_doc.edgeAt(p, slack)) return e->id;
+    if (shape && !Document::isContainer(*shape)) return grouped(shape->id);
+    if (auto e = m_doc.edgeAt(p, slack)) return grouped(e->id);
     if (!shape) shape = m_doc.shapeAt(p, slack);
-    return shape ? shape->id : QString();
+    return shape ? grouped(shape->id) : QString();
+}
+QString Canvas::grouped(const QString &id) const {             // as in draw.io: once the group is chosen, a tap takes what is in it
+    QString top = id;
+    for (const Cell *c = m_doc.find(id); c && !m_selection.contains(c->id); c = m_doc.find(c->parent))
+        if (Document::isGroup(*c)) top = c->id;
+    return top;
 }
 
 // ---- The marker
@@ -684,14 +783,14 @@ void Canvas::eraseTo(QPointF at) {
     if (!m_closeUp.isEmpty()) return;
     const auto before = m_doomed.size();
     for (auto &c : m_doc.cells()) {
-        if (!c.visible || m_doomed.contains(c.id)) continue;
+        if (!c.visible || m_doomed.contains(c.id) || Document::isLocked(c)) continue;
         if (c.edge && c.route.size() > 1) {
             bool hit = nearestOnRoute(c.route, path[1]).distance <= reach / 2;
             for (int i = 1; i < c.route.size() && !hit; i++) hit = QLineF(c.route[i - 1], c.route[i]).intersects(QLineF(path[0], path[1]), nullptr) == QLineF::BoundedIntersection;
             if (hit) m_doomed.insert(c.id);
         }
     }
-    if (auto c = m_doc.shapeAt(path[1]); c && m_eraseInside.isEmpty() && !Document::isContainer(*c)) m_doomed.insert(c->id);
+    if (auto c = m_doc.shapeAt(path[1]); c && m_eraseInside.isEmpty() && !Document::isContainer(*c) && !Document::isLocked(*c)) m_doomed.insert(c->id);
     if (m_doomed.size() != before) update();
 }
 void Canvas::finishErase() {
@@ -753,7 +852,7 @@ void Canvas::finishSketch() {
 
 void Canvas::fingerDown(QPointF at) {
     storeInk();
-    m_start = m_last = at; m_byPen = false; m_routes.clear();
+    m_start = m_last = at; m_byPen = false; m_routes.clear(); m_guides.clear();
     const QPointF p = toPage(at);
     if (m_tool == "erase") { startErase(at); return; }
     if (m_tool == "place") { m_act = Act::Place; m_box = QRectF(p, QSizeF()); return; }
@@ -766,6 +865,7 @@ void Canvas::fingerDown(QPointF at) {
         return;
     }
     m_handle = handleAt(at, 44);
+    if (m_handle >= 20) { m_act = Act::Reconnect; update(); return; }
     if (m_handle >= 10) { m_act = Act::Connect; m_connectFrom = *m_selection.begin(); m_connectSide = m_handle - 10; update(); return; }
     if (m_handle >= 0) { m_act = Act::Resize; m_box = selectionBox(); return; }
     m_pressedOn = pick(p, 16 / m_zoom);
@@ -776,7 +876,8 @@ void Canvas::dragTo(QPointF at) {
     const QPointF p = toPage(at), by = p - toPage(m_start);
     if (m_act == Act::Move) {
         const QRectF box = selectionBox();
-        const QPointF to(snapped(box.left() + by.x()) - box.left(), snapped(box.top() + by.y()) - box.top());
+        const Guide g = guide(box.translated(by), 7, 7);
+        const QPointF to(g.x ? by.x() + g.shift.x() : snapped(box.left() + by.x()) - box.left(), g.y ? by.y() + g.shift.y() : snapped(box.top() + by.y()) - box.top());
         m_box = QRectF(to, QSizeF());
         QHash<QString, QRectF> places;
         for (auto &id : m_selection) if (auto c = m_doc.find(id); c && c->vertex) places[id] = c->rect.translated(to);
@@ -786,11 +887,15 @@ void Canvas::dragTo(QPointF at) {
         const Cell *c = m_doc.find(*m_selection.begin());
         double l = from.left(), t = from.top(), r = from.right(), b = from.bottom();
         const int h = m_handle; const bool free = c && c->ink;
-        auto grid = [&](double v) { return free ? v : snapped(v); };
-        if (h == 0 || h == 6 || h == 7) l = std::min(grid(l + by.x()), r - 10);
-        if (h == 2 || h == 3 || h == 4) r = std::max(grid(r + by.x()), l + 10);
-        if (h == 0 || h == 1 || h == 2) t = std::min(grid(t + by.y()), b - 10);
-        if (h == 4 || h == 5 || h == 6) b = std::max(grid(b + by.y()), t + 10);
+        const int xs = h == 0 || h == 6 || h == 7 ? 1 : h == 2 || h == 3 || h == 4 ? 4 : 0, ys = h == 0 || h == 1 || h == 2 ? 1 : h == 4 || h == 5 || h == 6 ? 4 : 0;
+        const QRectF raw(QPointF(l + (xs & 1 ? by.x() : 0), t + (ys & 1 ? by.y() : 0)), QPointF(r + (xs & 4 ? by.x() : 0), b + (ys & 4 ? by.y() : 0)));
+        const Guide g = free ? Guide() : guide(raw, xs, ys);
+        auto fitX = [&](double v) { return free ? v : g.x ? v + g.shift.x() : snapped(v); };
+        auto fitY = [&](double v) { return free ? v : g.y ? v + g.shift.y() : snapped(v); };
+        if (xs & 1) l = std::min(fitX(raw.left()), r - 10);
+        if (xs & 4) r = std::max(fitX(raw.right()), l + 10);
+        if (ys & 1) t = std::min(fitY(raw.top()), b - 10);
+        if (ys & 4) b = std::max(fitY(raw.bottom()), t + 10);
         if (c && (c->style->value("aspect") == "fixed" || c->ink) && from.height() > 0) {     // icons and handwriting keep their proportions
             const double ratio = from.width() / from.height();
             double w = r - l, hh = b - t;
@@ -812,8 +917,8 @@ void Canvas::fingerMoved(QPointF at) {
     const bool far = QLineF(m_start, at).length() > 14;
     if (m_act == Act::Pressed && far) {
         const Cell *c = m_doc.find(m_pressedOn);
-        const bool chosen = m_selection.contains(m_pressedOn);
-        bool hold = c && (c->vertex || chosen);
+        const bool chosen = m_selection.contains(m_pressedOn) || m_doc.within(m_pressedOn, m_selection);   // in a chosen group: the group
+        bool hold = c && (c->vertex || chosen) && !Document::isLocked(*c) && !(chosen && anyLocked());
         if (hold && !chosen && Document::isContainer(*c)) {    // a group is held by its border or title; inside it, pan
             const QPointF p = toPage(m_start); const QRectF r = c->rect;
             hold = p.y() < r.top() + 28 || p.x() < r.left() + 12 || p.x() > r.right() - 12 || p.y() > r.bottom() - 12;
@@ -828,7 +933,7 @@ void Canvas::fingerMoved(QPointF at) {
     case Act::Pan: m_livePan = at - m_start; break;
     case Act::Move: case Act::Resize: case Act::Place: dragTo(at); break;
     case Act::Rubber: if (QLineF(m_lasso.last(), at).length() > 6) m_lasso << at; break;
-    case Act::Connect: break;
+    case Act::Connect: case Act::Reconnect: break;
     default: return;
     }
     update();
@@ -845,6 +950,7 @@ void Canvas::fingerUp(bool cancelled) {
         return;
     }
     refresh("UI");
+    m_guides.clear();
     const bool tap = QLineF(m_start, m_last).length() <= 14;
     const QPointF p = toPage(m_last);
     switch (act) {
@@ -876,8 +982,23 @@ void Canvas::fingerUp(bool cancelled) {
             m_connectFrom.clear();
             if (m_tool != "connect") m_selection = {id};
             documentChanged();
+        } else if (const QRectF r = dropShape(m_last); !r.isNull()) {
+            const QString style = m_doc.find(m_connectFrom)->styleText;
+            const QString id = m_doc.addShape(style, r, "");
+            m_doc.connect(m_connectFrom, id, connector(), m_connectSide, -1);
+            m_doc.mergeSteps();                                // one step to undo
+            m_connectFrom.clear();
+            m_selection = {id};
+            documentChanged();
         } else { m_connectFrom.clear(); emit notice("Drop the connector on a shape"); update(); }
         break;
+    }
+    case Act::Reconnect: {
+        const Cell *e = m_selection.size() == 1 ? m_doc.find(*m_selection.begin()) : nullptr;
+        if (tap || !e) { update(); break; }
+        auto to = m_doc.shapeAt(p, 12 / m_zoom);
+        m_doc.reconnect(e->id, m_handle == 20, to ? to->id : QString(), to ? sideAt(*to, m_last) : -1, p);
+        documentChanged(); break;
     }
     case Act::Rubber: {
         const QRectF area = QRectF(toPage(m_start), p).normalized();

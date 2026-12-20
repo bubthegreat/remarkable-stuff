@@ -102,7 +102,7 @@ public:
     using QObject::QObject;
     static QString folder();
     QVariantList list() const;                                 // newest first: {name, path, changed}
-    Q_INVOKABLE QString create();
+    Q_INVOKABLE QString create(const QString &from = {});   // from one of assets/templates, by its name
     Q_INVOKABLE QString rename(const QString &path, const QString &name);   // the new path; empty if that did not work
     Q_INVOKABLE QString copy(const QString &path);
     Q_INVOKABLE void trash(const QString &path);               // moves it to the folder ".trash"

@@ -561,6 +561,104 @@ private slots:
         c.setConnector("endArrow=none;html=1;"); QCOMPARE(c.connector(), QString("endArrow=none;html=1;"));
         QCOMPARE(QSettings().value("connector").toString(), QString("endArrow=none;html=1;")); QSettings().remove("connector");
     }
+    // A diagram with these shapes, opened in a canvas: ids in the order given
+    static QStringList openWith(Canvas &c, Files &files, const QList<QRectF> &boxes, bool joinFirstTwo = false) {
+        Document d = Document::blank(); QStringList ids;
+        for (auto &b : boxes) ids << d.addShape("rounded=0;whiteSpace=wrap;html=1;", b, "");
+        if (joinFirstTwo) ids << d.connect(ids[0], ids[1], "html=1;endArrow=block;");
+        const QString path = files.create(); QFile f(path); f.open(QFile::WriteOnly); f.write(d.save()); f.close();
+        c.setSize({1600, 2000}); c.open(path); c.fit(2);
+        return ids;
+    }
+    static void drag(Canvas &c, QPointF from, QPointF to) {    // with a finger, on the screen
+        c.fingerDown(from); for (int k = 1; k <= 10; k++) c.fingerMoved(from + (to - from) * k / 10); c.fingerUp();
+    }
+    static void tap(Canvas &c, QPointF page) { QTest::qWait(650); c.fingerDown(c.toScreen(page)); c.fingerUp(); }
+    void connectorEndsMove() {
+        QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; Canvas c;
+        const auto ids = openWith(c, files, {{0, 0, 120, 60}, {300, 0, 120, 60}, {300, 200, 120, 60}}, true);
+        tap(c, {210, 30}); QCOMPARE(c.selected(), QString("connector"));
+        drag(c, c.toScreen(c.document().find(ids[3])->route.last()), c.toScreen({360, 230}));       // its end onto the third shape
+        QCOMPARE(c.document().find(ids[3])->target, ids[2]); QCOMPARE(c.document().find(ids[3])->source, ids[0]);
+        drag(c, c.toScreen(c.document().find(ids[3])->route.last()), c.toScreen({600, 400}));       // and into the open
+        const Cell *e = c.document().find(ids[3]); QVERIFY(e->target.isEmpty()); QVERIFY(near(e->route.last(), {600, 400}, 2));
+        Document again = reopened(c.document()); QVERIFY(again.find(ids[3])->target.isEmpty());
+        c.undo(); QCOMPARE(c.document().find(ids[3])->target, ids[2]);
+    }
+    void guidesLineUp() {
+        QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; Canvas c;
+        const auto ids = openWith(c, files, {{0, 0, 120, 60}, {300, 103, 120, 60}});
+        tap(c, {60, 30}); QCOMPARE(c.selected(), QString("shape"));
+        drag(c, c.toScreen({60, 30}), c.toScreen({60, 132}));           // 102 down: its top 1 away from the other's
+        QCOMPARE(c.document().find(ids[0])->rect.top(), 103.0);
+        drag(c, c.toScreen({60, 133}), c.toScreen({60, 333}));          // nothing to line up with: the grid
+        QCOMPARE(c.document().find(ids[0])->rect.top(), 300.0);
+    }
+    void arrowIntoTheOpenMakesAShape() {
+        QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; Canvas c;
+        const auto ids = openWith(c, files, {{0, 0, 120, 60}});
+        tap(c, {60, 30});
+        const QRectF r = c.selectedArea();
+        drag(c, QPointF(r.right() + 62, r.center().y()), c.toScreen({400, 30}));      // the arrow on the right, let go in the open
+        QList<const Cell *> shapes, edges;
+        for (auto &k : c.document().cells()) { if (k.isShape()) shapes << &k; if (k.edge) edges << &k; }
+        QCOMPARE(shapes.size(), 2); QCOMPARE(edges.size(), 1);
+        QCOMPARE(shapes[1]->rect.size(), QSizeF(120, 60)); QCOMPARE(shapes[1]->styleText, shapes[0]->styleText);
+        QVERIFY(near(shapes[1]->rect.center(), {400, 30}, 10));
+        QCOMPARE(edges[0]->source, ids[0]); QCOMPARE(edges[0]->target, shapes[1]->id);
+        QCOMPARE(c.selected(), QString("shape"));
+        c.undo(); int n = 0; for (auto &k : c.document().cells()) n += k.isShape() || k.edge; QCOMPARE(n, 1);
+    }
+    void groupsAndLocks() {
+        QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; Canvas c;
+        const auto ids = openWith(c, files, {{0, 0, 120, 60}, {200, 100, 120, 60}, {500, 0, 120, 60}, {500, 200, 120, 60}}, true);
+        c.setTool("select"); tap(c, {60, 30}); tap(c, {260, 130}); QCOMPARE(c.selected(), QString("several"));
+        c.groupSelected(); QVERIFY(c.isGroup());
+        const QString group = c.document().find(ids[0])->parent; QVERIFY(Document::isGroup(*c.document().find(group)));
+        QCOMPARE(c.document().find(ids[4])->parent, group);           // the connector between them goes along
+        c.setTool("write"); c.unselect();
+        tap(c, {60, 30}); QVERIFY(c.isGroup());                       // a tap takes the group
+        drag(c, c.toScreen({60, 30}), c.toScreen({60, 230}));
+        QCOMPARE(c.document().find(ids[0])->rect, QRectF(0, 200, 120, 60)); QCOMPARE(c.document().find(ids[1])->rect, QRectF(200, 300, 120, 60));
+        tap(c, {60, 230}); QCOMPARE(c.selected(), QString("shape")); QVERIFY(!c.isGroup());      // then what is in it
+        Document again = reopened(c.document()); QCOMPARE(again.find(ids[1])->rect, QRectF(200, 300, 120, 60));
+        c.unselect(); tap(c, {60, 230}); c.ungroupSelected();
+        QCOMPARE(c.selected(), QString("several")); QVERIFY(!c.document().find(group));
+        QCOMPARE(c.document().find(ids[1])->rect, QRectF(200, 300, 120, 60)); QCOMPARE(c.document().find(ids[4])->parent, c.document().find(ids[2])->parent);
+
+        c.unselect(); tap(c, {560, 30}); c.setLocked(true); QVERIFY(c.locked());
+        drag(c, c.toScreen({560, 30}), c.toScreen({560, 500}));       // stays
+        QCOMPARE(c.document().find(ids[2])->rect.topLeft(), QPointF(500, 0));
+        tap(c, {560, 30}); c.deleteSelected(); QVERIFY(c.document().find(ids[2]));
+        c.setTool("erase"); drag(c, c.toScreen({480, 30}), c.toScreen({640, 30})); c.setTool("write");
+        QVERIFY(c.document().find(ids[2]));
+        tap(c, {560, 30}); c.setLocked(false); QVERIFY(!c.locked()); QCOMPARE(c.styleOf("locked"), QString());
+    }
+    void pagesHaveNames() {
+        QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files; Canvas c; openWith(c, files, {{0, 0, 120, 60}});
+        c.addPage(); QCOMPARE(c.pages(), 2); QCOMPARE(c.page(), 1);
+        c.renamePage(1, " Second "); c.renamePage(0, "  ");
+        QCOMPARE(c.pageNames(), QStringList({"Page-1", "Second"}));
+        const QString path = c.path(); QVERIFY(c.save());
+        Canvas d; QVERIFY(d.open(path)); QCOMPARE(d.pageNames(), QStringList({"Page-1", "Second"}));
+    }
+    void templatesOpen() {                                     // every one that Main.qml offers
+        QTemporaryDir dir; qputenv("DIAGRAMS_DIR", dir.path().toUtf8());
+        Files files;
+        for (const char *t : {"flowchart", "org-chart", "mind-map", "swimlanes", "timeline", "kanban"}) {
+            Document d; QString e; QFile f(files.create(t)); QVERIFY(f.open(QFile::ReadOnly));
+            QVERIFY2(d.load(f.readAll(), &e), t);
+            int shapes = 0, edges = 0; for (auto &c : d.cells()) { shapes += c.isShape(); edges += c.edge; }
+            QVERIFY2(shapes >= 5, t);
+        }
+        QFile blank(files.create()); QVERIFY(blank.open(QFile::ReadOnly));
+        Document d; QString e; QVERIFY(d.load(blank.readAll(), &e)); for (auto &c : d.cells()) QVERIFY(!c.isShape());
+    }
     void shapesLeaveTheSideBar() {
         QSettings().remove("hiddenShapes"); QSettings().remove("pinnedShapes"); QSettings().remove("recentShapes");
         ShapeLibrary quick; quick.setGroup("Quick");

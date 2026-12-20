@@ -34,6 +34,7 @@ public:
     int pages() const { return m_pages.size(); }
     int page() const { return m_page; }
     QString pageName(int i) const;
+    void setPageName(int i, const QString &name);
     void showPage(int i);
     void addPage();
 
@@ -57,6 +58,8 @@ public:
     // A side is 0 to 3: top, right, bottom, left; -1 leaves it to the route
     // An empty id leaves that end loose, at the point given for it (on the page)
     QString connect(const QString &from, const QString &to, const QString &style, int fromSide = -1, int toSide = -1, QPointF fromPoint = {}, QPointF toPoint = {});
+    // One end of a connector goes to another shape (side as for connect), or with an empty id stays loose there
+    void reconnect(const QString &edge, bool sourceEnd, const QString &to, int side, QPointF point = {});
     void move(const QSet<QString> &ids, QPointF by);           // connectors follow; a shape joins the group it lands in
     void resize(const QString &id, const QRectF &rect);
     void remove(const QSet<QString> &ids);
@@ -77,6 +80,10 @@ public:
     QString write(const Stroke &stroke, const QString &owner, const QString &into, const QColor &colour) { return write(Strokes{stroke}, owner, into, colour); }
     bool eraseInk(const QPolygonF &along, double radius, QRectF *area = nullptr);      // whole strokes that the eraser touches
     QString addGroup(const QRectF &rect);                      // a box around what is there, which then belongs to it
+    QString group(const QSet<QString> &ids);                   // draw.io's group: invisible, and moves what is in it
+    QSet<QString> ungroup(const QString &id);                  // what was in it
+    static bool isGroup(const Cell &c) { return c.isShape() && c.styleText.section(';', 0, 0) == u"group"; }
+    static bool isLocked(const Cell &c) { return c.style->flag("locked", false); }
 
     // Where connectors would run if these shapes were at these places (for the preview while dragging)
     QList<QPolygonF> routesIf(const QHash<QString, QRectF> &places);

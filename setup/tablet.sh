@@ -12,8 +12,8 @@ cd "$(dirname "$0")"
 case "$1" in
     check) need_right_tablet
         on 'echo "ready: $(df -h /home | awk "END{print \$(NF-2)}") free, base: $(cat /home/root/xovi/base 2>/dev/null || echo "not installed")"' ;;
-    install) MAKE_WHAT=kit need_built build/xovi.tar.gz build/hashtab; need_right_tablet
-        tar cf - -C build xovi.tar.gz hashtab -C ../on-tablet . |
+    install) KIT=${KIT:-build}; MAKE_WHAT=kit need_built $KIT/xovi.tar.gz $KIT/hashtab; need_right_tablet
+        tar cf - -C $KIT xovi.tar.gz hashtab -C "$PWD/on-tablet" . |
             on 'mkdir -p /home/root/xovi-kit && tar xof - -C /home/root/xovi-kit && bash /home/root/xovi-kit/install.sh'
         echo "next: install notelinks or diagrams, then setup/tablet.sh start" ;;
     # in its own unit, so that a lost connection cannot interrupt it half way

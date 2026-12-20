@@ -4,13 +4,13 @@
 # Follows xovi's own "rebuild_hashtable", which asks questions and changes an installed xovi.
 set -e
 cd "$(dirname "$0")"
-VM=${VM:-rmspike-tablet-1}
+VM=${VM:-rmspike-tablet-1} KIT=${KIT:-build}            # KIT: where xovi.tar.gz is and the index goes
 . ./connect.sh
 guest() { docker exec -i "$VM" guest "$@"; }
 v=$(guest "sed -n 's/^IMG_VERSION=\"\\(.*\\)\"/\\1/p' /etc/os-release" </dev/null)
 [ "$v" = $FIRMWARE ] || fail "The virtual tablet has firmware ${v:-unknown}; the index must come from $FIRMWARE."
 echo "making the index of the reader's names in $VM; this takes a few minutes"
-guest 'rm -rf /tmp/index && mkdir -p /tmp/index && tar xzof - -C /tmp/index' < build/xovi.tar.gz
+guest 'rm -rf /tmp/index && mkdir -p /tmp/index && tar xzof - -C /tmp/index' < $KIT/xovi.tar.gz
 guest 'bash -s' <<'G' || fail "The index could not be made." "Look at the reader's output: docker exec $VM guest 'tail /tmp/index/log'"
 cd /tmp/index; mkdir -p root/extensions.d; cp xovi/extensions.d/qt-resource-rebuilder.so root/extensions.d/
 until [ "$(systemctl is-active xochitl)" != activating ]; do sleep 1; done
@@ -22,6 +22,6 @@ kill $! 2>/dev/null; wait $! 2>/dev/null
 systemctl reset-failed xochitl; systemctl start xochitl
 [ -s hashtab ]
 G
-guest 'cat /tmp/index/hashtab' </dev/null > build/hashtab.part
-[ -s build/hashtab.part ] || fail "The index came out empty."
-mv build/hashtab.part build/hashtab
+guest 'cat /tmp/index/hashtab' </dev/null > $KIT/hashtab.part
+[ -s $KIT/hashtab.part ] || fail "The index came out empty."
+mv $KIT/hashtab.part $KIT/hashtab

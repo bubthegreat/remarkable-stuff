@@ -44,6 +44,19 @@ Then install the add-ons you want, and start them all at once:
 A restart of the tablet always brings back the stock reader; run `start` again. `./tablet.sh stop` does the same on
 purpose, `status` says what is loaded, and `uninstall` removes the base once the add-ons are gone.
 
+## Before a firmware update
+
+The patches fit one firmware version, and the scripts refuse any other. Before the tablet updates, try the new
+version in a virtual tablet of its own:
+
+    ./check-firmware.sh 3.30.0.0         # the version the tablet offers
+
+It copies the throwaway virtual tablet, updates the copy as the tablet would (with reMarkable's public update file),
+makes the index of names for it, installs the base and both add-ons, and starts the reader with them. It lists what
+works and what does not; nothing on the real tablet, nor in the other virtual tablets, changes. When everything works
+it prints the four things to change to move to that version. Until then, postpone the update on the tablet, or update
+and use the stock reader: the scripts say which version they fit, and `start` refuses until they fit the new one.
+
 ## What it puts where
 
 Only `/home/root/xovi`. A restart of the reader leaves settings in `/run`, which a restart of the tablet clears; see
@@ -54,6 +67,7 @@ the comments in `on-tablet/10-planned-restart.sh` for why they are needed.
 | `connect.sh` | How the scripts reach the tablet, and the checks they make before they change anything |
 | `need.sh` | Which programs this computer needs, and where to get them |
 | `make-index.sh` | xovi's index of the reader's names, made in the virtual tablet |
+| `check-firmware.sh` | tries a firmware version in its own virtual tablet, `rmfw` (`fw-compose.yml`: no ports) |
 | `on-tablet/` | What runs on the tablet: install, the watched start, the safe restarts, uninstall |
 
 `make test` checks the messages for a tablet that cannot be reached, is the wrong one, or lacks the base.

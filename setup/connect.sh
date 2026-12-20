@@ -3,6 +3,7 @@
 # TABLET is the command that reaches the tablet (default: ssh remarkable). ANY_MODEL=1 allows a virtual one.
 FIRMWARE=3.29.1.0
 READER=35e940d8acb3de0dfaf61f1a421d450e61dbaa915f885c818a2a3cc5c94c8ecd   # /usr/bin/xochitl of that version
+[ -z "$TRY_FIRMWARE" ] || { FIRMWARE=$TRY_FIRMWARE READER=$TRY_READER; }   # only check-firmware.sh, in its own VM
 BASE=1                                                                    # what on-tablet/install.sh writes to xovi/base
 TABLET=${TABLET:-ssh -o ConnectTimeout=8 remarkable}
 

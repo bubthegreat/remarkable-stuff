@@ -5,6 +5,8 @@ Rectangle {
     id: page
     signal opened(string path)
     signal renameWanted(string path, string name)
+    signal newWanted(real x, real y)                 // which kind of diagram: Main asks
+    function create(from) { const path = files.create(from); if (path !== "") page.opened(path); }
     property string chosen                           // the file whose actions are shown
     color: "white"
     function show() { chosen = ""; files.refresh(); visible = true; }
@@ -16,7 +18,7 @@ Rectangle {
     Row {
         anchors { right: parent.right; rightMargin: 24; verticalCenter: heading.verticalCenter }
         spacing: 12
-        Button { text: "New diagram"; on: true; onClicked: { const path = files.create(); if (path !== "") page.opened(path); } }
+        Button { text: "New diagram"; on: true; onClicked: { const p = mapToItem(null, width / 2, height); page.newWanted(p.x, p.y + 10); } }
         Button { text: "Quit"; onClicked: Qt.quit() }
     }
     ListView {

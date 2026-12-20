@@ -18,7 +18,7 @@ qt_add_qml_module(diagrams URI Diagrams VERSION 1.0
     QML_FILES qml/Main.qml qml/Button.qml qml/FilesPage.qml qml/ShapesPanel.qml qml/SelectionBar.qml qml/Keyboard.qml qml/TextEntry.qml qml/Scroller.qml qml/Tool.qml qml/SideBar.qml qml/Menu.qml
     SOURCES ${app})
 target_include_directories(diagrams PRIVATE src)
-qt_add_resources(diagrams assets PREFIX / FILES assets/shapes.json assets/stencils.json)
+qt_add_resources(diagrams assets PREFIX / FILES assets/shapes.json assets/stencils.json assets/templates/flowchart.drawio assets/templates/org-chart.drawio assets/templates/mind-map.drawio assets/templates/swimlanes.drawio assets/templates/timeline.drawio assets/templates/kanban.drawio)
 target_link_libraries(diagrams PRIVATE Qt6::Quick ZLIB::ZLIB)
 
 option(TESTS "Build the tests (on a computer)" OFF)
@@ -27,7 +27,7 @@ if(TESTS)
     enable_testing()
     add_executable(diagrams_test tests/test.cpp ${core} ${app})
     target_include_directories(diagrams_test PRIVATE src)
-    qt_add_resources(diagrams_test assets PREFIX / FILES assets/shapes.json assets/stencils.json)
+    qt_add_resources(diagrams_test assets PREFIX / FILES assets/shapes.json assets/stencils.json assets/templates/flowchart.drawio assets/templates/org-chart.drawio assets/templates/mind-map.drawio assets/templates/swimlanes.drawio assets/templates/timeline.drawio assets/templates/kanban.drawio)
     target_link_libraries(diagrams_test PRIVATE Qt6::Quick Qt6::Test ZLIB::ZLIB)
     add_test(NAME diagrams COMMAND diagrams_test)
 endif()

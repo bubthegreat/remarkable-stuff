@@ -1,7 +1,7 @@
 # Helpers to try things in a throwaway virtual tablet. Use: . tools/tryout.sh
 # It is a second VM, "rmspike", with its own data and no account; never the one that may be paired.
 #   make it once:   cd vm && docker compose -p rmspike up -d
-CT=rmspike-tablet-1
+CT=${CT:-rmspike-tablet-1}
 SHOTS=${SHOTS:-$(mktemp -d)}                                    # screenshots go here
 export TABLET="docker exec -i $CT guest" ANY_MODEL=1            # for the tablet.sh scripts
 

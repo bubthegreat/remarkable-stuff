@@ -84,7 +84,15 @@ Window {
             visible: !canvas.closeUp
             spacing: 4
             Button { height: 74; visible: canvas.pages > 1; text: "‹"; size: 44; enabled_: canvas.page > 0; onClicked: canvas.showPage(canvas.page - 1) }
-            Button { height: 74; visible: canvas.pages > 1; text: (canvas.page + 1) + "/" + canvas.pages; enabled_: false }
+            Button {                                 // all pages, a new one, a new name
+                height: 74; text: canvas.pages > 1 ? (canvas.page + 1) + "/" + canvas.pages : "Pages"
+                onClicked: {
+                    const p = mapToItem(null, width / 2, height);
+                    menu.which = "page";
+                    menu.showAt(canvas.pageNames().map((n, i) => ({text: n, value: String(i)})).concat([{text: "New page", value: "new"}, {text: "Rename this page", value: "rename"}]),
+                                String(canvas.page), p.x, p.y + 10, false);
+                }
+            }
             Button { height: 74; visible: canvas.pages > 1; text: "›"; size: 44; enabled_: canvas.page < canvas.pages - 1; onClicked: canvas.showPage(canvas.page + 1) }
             Button { height: 74; text: "−"; size: 44; onClicked: canvas.zoomBy(1 / 1.4) }
             Button { height: 74; text: canvas.zoomPercent + "%"; implicitWidth: 110; onClicked: canvas.zoomBy(100 / canvas.zoomPercent) }
@@ -121,6 +129,19 @@ Window {
         onPicked: (value) => {
             if (which === "select") canvas.selectMode = value;
             else if (which === "connect") canvas.connector = value;
+            else if (which === "text") canvas.style({fontSize: value});
+            else if (which === "line") canvas.style({strokeWidth: value});
+            else if (which === "arrange") {
+                if (value === "front" || value === "back") canvas.raiseSelected(value === "front");
+                else if (value === "forward" || value === "backward") canvas.stepSelected(value === "forward");
+                else if (value === "group") canvas.groupSelected();
+                else if (value === "ungroup") canvas.ungroupSelected();
+                else canvas.setLocked(true);
+            } else if (which === "page") {
+                if (value === "new") canvas.addPage();
+                else if (value === "rename") labelEntry.ask("Page name", canvas.pageNames()[canvas.page], false, (text) => canvas.renamePage(canvas.page, text));
+                else canvas.showPage(parseInt(value));
+            } else if (which === "new") filesPage.create(value);
             else if (value === "pin") sideBar.pin(style);
             else sideBar.remove(style);
         }
@@ -131,6 +152,7 @@ Window {
         visible: canvas.selected !== "" && !shapesPanel.visible && !labelEntry.visible
         anchors { bottom: parent.bottom; bottomMargin: 24; horizontalCenter: canvas.horizontalCenter }
         onTypeLabel: labelEntry.ask("Label", canvas.label(), true, (text) => canvas.setLabel(text))
+        onMenuWanted: (which, items, current, x, y) => { menu.which = which; menu.showAt(items, current, x, y, true); }
     }
 
     ShapesPanel {
@@ -146,6 +168,11 @@ Window {
         anchors.fill: parent
         onOpened: (path) => window.openFile(path)
         onRenameWanted: (path, name) => labelEntry.ask("Name", name, false, (text) => filesPage.rename(path, text))
+        onNewWanted: (x, y) => {
+            menu.which = "new";
+            menu.showAt([{text: "Blank", value: ""}, {text: "Flowchart", value: "flowchart"}, {text: "Org chart", value: "org-chart"}, {text: "Mind map", value: "mind-map"},
+                         {text: "Swimlanes", value: "swimlanes"}, {text: "Timeline", value: "timeline"}, {text: "Kanban board", value: "kanban"}], "-", x, y, false);
+        }
     }
 
     TextEntry { id: labelEntry; visible: false; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } }

@@ -26,6 +26,22 @@ would no longer fit.
 They are stored with the ids of both shapes and no route of their own, so they follow. `src/route.cpp` finds the
 route: all pairs of sides, the fewest corners and the shortest way, never through either shape.
 
+Moving an end changes `source`/`target` and the side (`exitX`/`entryX`…) only. A loose end is a `sourcePoint` or
+`targetPoint` in the coordinates of the connector's parent, which stays: draw.io does not need it to hold both ends.
+
+## Groups, locks, guides
+
+All draw.io's own, so that a file looks and behaves the same there. A group is an invisible cell with the style
+`group` whose children have coordinates relative to it; connectors between them go in too. A tap takes the
+outermost group that is not chosen yet, as in draw.io. `locked=1` stops moving, resizing, erasing and deleting; it
+does not stop writing on the shape. Guides line up the left, middle and right (top, middle, bottom) of what is
+dragged with those of the shapes on the screen, within 10 pixels; where nothing lines up, the grid.
+
+## Templates
+
+`assets/templates/*.drawio`, plain draw.io files with draw.io's usual styles and colours, read well in grey.
+"New diagram" copies one. Check a new one with the real draw.io and `diagrams_test --files`.
+
 ## Shapes
 
 `tools/make-assets.mjs` runs draw.io's own code to read its icon files and its AWS menu, at a fixed version with

@@ -13,7 +13,7 @@ elif ! tar xzOf xovi.tar.gz xovi/xovi.so | cmp -s - $X/xovi.so; then
 fi
 [ ! -e /home/root/notelinks/installed-xovi ] || touch $X/.from-this-kit       # notelinks used to bring xovi along
 mkdir -p $X/exthome/qt-resource-rebuilder $X/scripts/{pre,post}-{start,stock}
-[ -e $X/exthome/qt-resource-rebuilder/hashtab ] || put 644 hashtab $X/exthome/qt-resource-rebuilder/hashtab
+put 644 hashtab $X/exthome/qt-resource-rebuilder/hashtab   # always: after a firmware update the old one is wrong
 for d in start stock; do
     put 755 10-planned-restart.sh $X/scripts/pre-$d/10-planned-restart.sh
     put 755 10-planned-restart-done.sh $X/scripts/post-$d/10-planned-restart-done.sh

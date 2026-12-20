@@ -3,6 +3,7 @@
 #   (no argument)  boot the tablet
 #   download       fetch the tablet's firmware (the tested version), unless one is already here
 #   import         read a Paper Pro root partition image from stdin and use it as the firmware
+#   update V [SHA] fetch the public update file of firmware V and use it, as an update would: /home stays
 #   reset          factory reset: erase the tablet's /home and /data
 set -eu
 
@@ -34,6 +35,20 @@ download() {
     echo "downloading firmware $VERSION (about 230 MB)"
     curl -fL --progress-bar -o $STATE/update.swu $UPDATE_URL
     echo "$UPDATE_SHA256  $STATE/update.swu" | sha256sum -c --quiet
+    cpio -i --quiet --to-stdout '*.gz' < $STATE/update.swu | gunzip | import
+    rm $STATE/update.swu
+}
+
+# Another version, for trying it (setup/check-firmware.sh). Without a checksum the file is taken as it comes,
+# and its checksum is printed so that it can be noted.
+update() {
+    [ -n "${1:-}" ] || die "which version? e.g. update 3.30.0.0"
+    echo "downloading firmware $1"
+    curl -fL --progress-bar -o $STATE/update.swu \
+        "https://remarkable-software.s3.us-east-2.amazonaws.com/remarkable-production-image-$1-ferrari-public.swu" ||
+        die "no public update file for $1"
+    if [ -n "${2:-}" ]; then echo "$2  $STATE/update.swu" | sha256sum -c --quiet
+    else echo "sha256 of the update file: $(sha256sum < $STATE/update.swu | cut -d' ' -f1)"; fi
     cpio -i --quiet --to-stdout '*.gz' < $STATE/update.swu | gunzip | import
     rm $STATE/update.swu
 }
@@ -124,6 +139,7 @@ case "${1:-run}" in
     run)      run ;;
     download) download ;;
     import)   import ;;
+    update)   shift; update "$@" ;;
     reset)    rm -f $STATE/home.img $STATE/data.img $STATE/ssh_key $STATE/ssh_key.pub; echo "tablet data erased" ;;
     *)        die "unknown command: $1" ;;
 esac

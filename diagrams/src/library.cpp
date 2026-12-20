@@ -199,10 +199,12 @@ static QString freeName(const QString &base, const QString &suffix) {
     for (int i = 2; QFile::exists(path); i++) path = QString("%1/%2 %3.%4").arg(Files::folder(), base).arg(i).arg(suffix);
     return path;
 }
-QString Files::create() {
+QString Files::create(const QString &from) {
+    QByteArray start = Document::blank().save();
+    if (QFile t(":/assets/templates/" + from + ".drawio"); !from.isEmpty() && t.open(QFile::ReadOnly)) start = t.readAll();
     const QString path = freeName("Diagram " + QDate::currentDate().toString("yyyy-MM-dd"), "drawio");
     QFile f(path);
-    if (!f.open(QFile::WriteOnly) || f.write(Document::blank().save()) < 0) return {};
+    if (!f.open(QFile::WriteOnly) || f.write(start) < 0) return {};
     f.close();
     emit changed();
     return path;

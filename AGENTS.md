@@ -57,7 +57,9 @@ file with our code and with the real draw.io, side by side. `diagrams/tools/benc
 - **Speed is measured, not felt.** `diagrams/src/trace.cpp` replays strokes through the real marker device and notes
   when voltage reaches the panel; `tools/latency.py` reads the result. Measure before and after, one change at a time.
 - **The marker.** Qt does not handle it on the tablet. Read it from the kernel (`diagrams/src/pen.cpp`).
-- **QML patches** (`.qmd`) are for one firmware version. After an update, check every one in the VM.
+- **QML patches** (`.qmd`) are for one firmware version. Before an update, `setup/check-firmware.sh VERSION` tries
+  them all with that version in a VM of its own. A patch that does not fit is skipped with `[qmldiff]: Error` in the
+  reader's log; the reader itself keeps running.
 - **A PDF that grows** makes the reader sort its pages anew; changing an e-book's text size makes it a new PDF. See
   `notelinks/docs/design.md`.
 - **draw.io files** are kept as they are, and only what is edited changes. Check a change with the real draw.io

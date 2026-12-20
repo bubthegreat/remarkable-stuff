@@ -103,7 +103,9 @@ and your other tablets.
 The tablet's root filesystem holds reMarkable's proprietary software. It is
 not in this repository and not in the container images. `make setup` fetches
 the public update file for version 3.29.1.0, checks its SHA-256, and stores the
-root filesystem from it in a Docker volume on your machine.
+root filesystem from it in a Docker volume on your machine. Another version,
+as an update would bring it (`/home` stays): `docker compose run --rm tablet
+update VERSION [SHA256]`; `setup/check-firmware.sh` uses it on a VM of its own.
 
 Two other sources, both a raw image of a Paper Pro root partition:
 

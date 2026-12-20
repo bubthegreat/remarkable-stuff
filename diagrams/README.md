@@ -16,7 +16,8 @@ marker feels, how the colours and the e-paper refresh look, pinch to zoom, and s
 
 | | |
 |---|---|
-| **Finger** | tap to select, drag to move, drag a corner to resize, drag the empty canvas to pan, pinch to zoom |
+| **New diagram** | blank, or from a template: flowchart, org chart, mind map, swimlanes, timeline, kanban board |
+| **Finger** | tap to select, drag to move, drag a corner to resize, drag the empty canvas to pan, pinch to zoom. While moving or resizing, edges and middles that come close to those of a shape nearby line up with it, and a dashed line shows it; otherwise the grid |
 | **Marker** | writes on the shape under it, on a connector, or on the canvas |
 | **Sketch** | draw a rough box, circle, triangle, right triangle, diamond or parallelogram, in one or more strokes, and it becomes a neat one; a triangle keeps its tip where you drew it. A line from shape to shape becomes a connector, and so does an arrow (a line with a head) that ends in the open. A box around shapes becomes a group. While writing, hold the marker still at the end of a drawing for the same |
 | **Eraser** | the marker's other end, or **Erase**: rub writing away. Cross a connector, or a shape from outside, to delete it. Who starts inside a shape erases only the writing there. Groups are never erased this way |
@@ -24,8 +25,12 @@ marker feels, how the colours and the e-paper refresh look, pinch to zoom, and s
 | **Side bar** | below the tools are the shapes you pinned or used last. Hold one to pin it or take it off the bar; it comes back when you use it again. The arrows at the bottom move the bar to the other side |
 | **Select** | tap it to choose: a box drawn with the marker takes what is all inside it, a lasso (any loop) what has its middle inside. Tapping shapes adds them or takes them away |
 | **Connect** | tap it to choose the kind of connector: arrow, straight, curved, both ends, dashed, or a line without an arrow. Sketched connectors are of that kind too |
-| **Blue arrows** | drag one from a selected shape to another shape to connect them. The connector leaves from that side. Drop it near a side of the other shape to end there, or on its middle to let the app choose |
-| **Bar for what is selected** | colours, covering or see-through, all the way to the front, one step forward, one step backward, all the way to the back. A step goes past the next thing that overlaps |
+| **Blue arrows** | drag one from a selected shape to another shape to connect them. The connector leaves from that side. Drop it near a side of the other shape to end there, or on its middle to let the app choose. Drop it in the open and a shape like this one appears there, connected |
+| **Connector ends** | a selected connector shows a circle at each end: drag one onto another shape, or into the open to leave it loose |
+| **Bar for what is selected** | colours, covering or see-through, **Text** (size), **Line** (width), **Copy**, **Arrange**: to the front, one step forward or backward (past the next thing that overlaps), to the back, group or ungroup, lock in place |
+| **Group** | a tap takes the whole group, the next tap what is in it; dragging moves the group. The same as draw.io's group |
+| **Lock** | a locked shape cannot be moved, resized, erased or deleted, and its bar shows only **Unlock**. draw.io's own `locked` |
+| **Pages** | in the top bar: go to a page, add one, rename this one |
 | **Grid** | shows the steps that shapes snap to; every fifth line is stronger. The file remembers it |
 | **Fit** | shows everything, as large as it goes |
 | **Double tap** a shape | zooms in on it; everything you write then belongs to that shape |
@@ -61,8 +66,9 @@ and `scripts/post-start/60-diagrams.sh`. The diagrams stay.
 
 ## In the reader's library, and in Google Drive
 
-    tablet/tablet.sh library on "Some diagram"     # only these diagrams; without names, all of them
-    tablet/tablet.sh library off
+    tablet/tablet.sh library off                   # stop it
+    tablet/tablet.sh library on "Some diagram"     # only these diagrams
+    tablet/tablet.sh library on                    # all of them again: the default
 
 When the app closes, each diagram that changed goes into the folder "Diagrams" of the reader's library, as a PDF
 with one page per page of the diagram. The draw.io file is attached to the PDF. The tablet's cloud sync takes it from

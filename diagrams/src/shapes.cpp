@@ -408,6 +408,8 @@ void paintLabel(QPainter &p, const Style &st, const QRectF &shape, const QString
     const double pad = st.number("spacing", 2);
     r.adjust(pad + st.number("spacingLeft", 0), pad + st.number("spacingTop", 0), -pad - st.number("spacingRight", 0), -pad - st.number("spacingBottom", 0));
     if (st.shape == "cylinder3" && st.flag("boundedLbl")) r.setTop(r.top() + 2 * st.number("size", 15));
+    // A lane's title turned sideways is laid out along the lane, in the title strip turned with it
+    if (st.shape == "swimlane" && !st.flag("horizontal", true)) { const QPointF c = r.center(); r = QRectF(c.x() - r.height() / 2, c.y() - r.width() / 2, r.height(), r.width()); }
 
     const bool wrap = st.value("whiteSpace") == "wrap" && r.width() > 4;
     const QString align = st.value("align", "center"), valign = st.value("verticalAlign", "middle");

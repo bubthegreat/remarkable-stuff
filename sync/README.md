@@ -78,6 +78,8 @@ uv run remarkable-sync watch --interval 30 --render-annotations
 uv run remarkable-sync sync-up            # --dry-run to preview, --confirm from a cold state
 ```
 
+`--dry-run` only holds back the push. In `sync` and `watch` the pull still runs and is remembered.
+
 Secrets (`*.secret`, OAuth JSON) and the cached `manifest.json` are gitignored.
 
 ## Development
