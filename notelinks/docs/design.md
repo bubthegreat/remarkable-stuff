@@ -60,6 +60,9 @@ area, but nothing could be selected in the book while a note is open.
 2. **Delete** in the overview closes the document, has the helper remove the links and the mark (`remove`),
    reopens it, and lets the reader delete the page. The page goes last because that is the edit that makes the
    document sync. If the helper fails, nothing is deleted and the reader says so.
+   **Delete** above a note on the bottom third does the same for that one note, after a second tap within 3 s (a
+   resting hand is not a tap, and a dialog would be two more screen changes). It comes back to the page that was
+   read, not to the overview.
 3. The page stays in the PDF, unused. Taking it out would renumber the pages that the reader refers to by number.
 
 Notes that were deleted without the patch leave a blue phrase behind. The next deleted note in that document

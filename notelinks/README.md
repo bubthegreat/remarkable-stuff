@@ -22,8 +22,8 @@ Then:
 | Read on | Turn pages as always. The note stays until you tap **Close**, or add or open another |
 | Undo | The side bar's undo is for the half you wrote on last |
 
-To delete a note, hold its page in the page overview and tap **Delete**. That takes the link and the blue off the
-phrase as well.
+To delete a note, tap **Delete** above it, then **Tap again to delete** within 3 seconds. Holding its page in the page
+overview and tapping **Delete** works too. Both take the link and the blue off the phrase as well.
 
 The links are ordinary PDF links inside the document's own file. They work in the stock reader, on your
 other devices and in any PDF viewer, with nothing installed there.

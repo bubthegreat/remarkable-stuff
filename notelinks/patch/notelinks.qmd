@@ -216,6 +216,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 property bool lifted: false         // the page above shows its lower end instead of its upper end
                 readonly property real lift: on && lifted ? height : 0
                 property bool inkedLast: false      // the toolbar's undo is for the half that was written on last
+                property bool sure: false           // Delete was tapped once; a second tap deletes
 
                 anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                 height: Math.round(parent.height / 3)
@@ -251,6 +252,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                 function hide() {
                     if (page >= 0) { padView.close(); }
                     waiting = false;
+                    sure = false;
                     page = -1;
                     pageId = "";
                     inkedLast = false;
@@ -263,6 +265,16 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     lifted = end;
                     return true;
                 }
+
+                // Two taps, so that a resting hand cannot delete a note. No dialog: that would be two more screen changes.
+                function erase() {
+                    if (page < 0 || noteLinks.job) { return; }
+                    if (!sure) { sure = true; unsure.restart(); return; }
+                    const doomed = page;
+                    hide();
+                    noteLinks.remove([doomed], true);
+                }
+                Timer { id: unsure; interval: 3000; onTriggered: notePad.sure = false }
 
                 function fullPage() {
                     const to = page, from = root.currentPage;
@@ -381,18 +393,20 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         visible: !notePad.waiting
                         anchors { right: parent.right; rightMargin: 20 + (toolbar.shown && toolbar.position === ToolbarPositioner.Position.Right ? toolbar.innerWidth : 0); verticalCenter: parent.verticalCenter }
                         Repeater {
-                            model: ["Full page", "Close"]
+                            model: ["Delete", "Full page", "Close"]
                             Item {
                                 id: padButton
                                 required property string modelData
                                 width: label.width + 60
                                 height: padBar.height
-                                Text { id: label; anchors.centerIn: parent; text: padButton.modelData; color: "black"; font.pixelSize: 32 }
+                                Text { id: label; anchors.centerIn: parent; text: padButton.modelData === "Delete" && notePad.sure ? "Tap again to delete" : padButton.modelData; color: "black"; font.pixelSize: 32 }
                                 MouseArea {
                                     anchors.fill: parent
                                     onClicked: (mouse) => {
                                         // a hand that rests there while the pen writes is not a tap
                                         if (root.penClose && mouse.source === Qt.MouseEventSynthesizedByQt) { return; }
+                                        if (padButton.modelData === "Delete") { notePad.erase(); return; }
+                                        notePad.sure = false;
                                         if (padButton.modelData === "Close") { notePad.hide(); } else { notePad.fullPage(); }
                                     }
                                 }
@@ -547,7 +561,8 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
 
                 // Delete pages. For linked notes the links go first, so that deleting the page is the last change
                 // and makes the document sync. Notes that were deleted without this patch are cleaned up too.
-                function remove(pages) {
+                // `reading`: from the note on the screen, so the reader comes back to the page, not to the overview.
+                function remove(pages, reading) {
                     const doc = root.document, ids = pageIds(doc), kept = [];
                     for (let i = 0; i < ids.length; i++) { if (pages.indexOf(i) < 0) { kept.push(root.pdfPage(i)); } }
                     const notes = root.linkedNotes.filter(n => kept.indexOf(n) < 0);
@@ -558,7 +573,9 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                     job = {
                         id: Date.now().toString(),
                         doc: doc.id.toString(),
-                        from: root.currentPage,
+                        // the page that is read now, counted as it will be once the notes are gone
+                        from: root.currentPage - pages.filter(i => i < root.currentPage).length,
+                        overview: !reading,
                         victims: pages.map(i => ids[i]),
                         waits: 0,
                         state: "closing"
@@ -630,7 +647,7 @@ AFFECT /qml/device/view/documentview/DocumentView.qml
                         const left = job.victims.some(id => ids.indexOf(id) >= 0);
                         if (left && job.waits < 100) { return; }
                         if (left) { warn("The link is gone, but the reader did not delete the page"); }
-                        pages.visible = true;
+                        if (job.overview) { pages.visible = true; }
                         end();
                     } else if (job.state === "ordering") {
                         const doc = root.document;
