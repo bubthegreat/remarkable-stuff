@@ -1,7 +1,6 @@
 #include "library.h"
 #include "bookshelf.h"
 #include "document.h"
-#include "epaper.h"
 #include "shapes.h"
 #include <QDateTime>
 #include <QDir>
@@ -124,17 +123,6 @@ void ShapeIcon::paint(QPainter *p) {
         p->scale(1 / k, 1 / k); p->translate(-(width() - m_w * k) / 2, -(height() - m_h * k) / 2);
         QFont f; f.setPixelSize(int(height() * .62)); p->setFont(f); p->drawText(QRectF(0, 0, width(), height()), Qt::AlignCenter, "T");
     }
-}
-
-void RefreshMode::setMode(const QString &m) {
-    m_mode = m;
-    if (!isComponentComplete()) return;
-    if (!m_item && (m_item = Epaper::modeItem(this))) m_item->setSize(size());
-    Epaper::setMode(m_item, m.toLatin1().constData());
-}
-void RefreshMode::geometryChange(const QRectF &now, const QRectF &before) {
-    QQuickItem::geometryChange(now, before);
-    if (m_item) m_item->setSize(now.size());
 }
 
 void Sign::paint(QPainter *p) {

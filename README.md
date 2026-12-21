@@ -10,6 +10,7 @@ Tools for a reMarkable Paper Pro in developer mode, made for firmware 3.29.1.0.
 | [`setup/`](setup) | Connecting the tablet, and the base that both add-ons need: xovi and safe restarts of the reader | In use on a real tablet |
 | [`notelinks/`](notelinks) | "Add note" in the reader: links a phrase in a PDF or e-book to a handwriting page at the end | In use on a real tablet |
 | [`sync/`](sync) | Two-way sync between Google Drive and the reMarkable cloud, with handwriting drawn into the PDFs | In use |
+| [`kit/`](kit) | What our apps are built on, so they behave alike: sleep on the power button, the cover and after a while, the panel's refresh modes, the keyboard | Used by `diagrams` |
 | [`vm/`](vm) | The tablet's own operating system in a virtual machine, with its screen in your browser. Everything is tried here first | In use |
 
 Each folder has its own README, Makefile and tests. The two add-ons need `setup` on the tablet first.

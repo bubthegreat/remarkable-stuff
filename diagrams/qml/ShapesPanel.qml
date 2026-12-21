@@ -1,5 +1,6 @@
 import QtQuick
 import Diagrams
+import Kit
 
 Rectangle {
     id: panel
@@ -71,5 +72,5 @@ Rectangle {
     }
     Scroller { list: groupList }
     Scroller { list: grid }
-    Keyboard { id: keyboard; visible: false; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } target: searchText; onDone: visible = false }
+    Keyboard { id: keyboard; visible: false; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } target: searchText; lines: false; onDone: visible = false }
 }

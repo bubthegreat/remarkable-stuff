@@ -1,5 +1,6 @@
 import QtQuick
 import Diagrams
+import Kit
 
 // The scroll bar of a list: shows where you are, and can be dragged. Also makes the panel quick while the list moves.
 Item {

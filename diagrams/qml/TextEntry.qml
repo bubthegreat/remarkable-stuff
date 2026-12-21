@@ -1,11 +1,13 @@
 import QtQuick
+import Diagrams
+import Kit
 
 // Asks for a text
 Rectangle {
     id: entry
     property var finish
     property bool lines
-    height: 780
+    height: 920
     color: "white"
     Rectangle { width: parent.width; height: 3; color: "black" }
     MouseArea { anchors.fill: parent }
@@ -19,7 +21,8 @@ Rectangle {
     Rectangle {
         anchors { top: cancel.bottom; topMargin: 10; left: parent.left; right: parent.right; margins: 20; bottom: keyboard.top; bottomMargin: 14 }
         border.width: 2; radius: 10; clip: true
+        RefreshMode { anchors.fill: parent; mode: "Animation" }       // a letter shows at once, as on the keys
         TextEdit { id: input; anchors { fill: parent; margins: 16 } font.pixelSize: 34; wrapMode: TextEdit.Wrap; textFormat: TextEdit.PlainText }
     }
-    Keyboard { id: keyboard; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } target: input; onDone: entry.done() }
+    Keyboard { id: keyboard; anchors { left: parent.left; right: parent.right; bottom: parent.bottom } target: input; lines: entry.lines; onDone: entry.done() }
 }

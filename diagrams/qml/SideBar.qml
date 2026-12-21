@@ -1,5 +1,6 @@
 import QtQuick
 import Diagrams
+import Kit
 
 // The tools, and below them the shapes you use most. Select and Connect open a menu of their kinds; holding a shape
 // opens one to pin it or take it off the bar.

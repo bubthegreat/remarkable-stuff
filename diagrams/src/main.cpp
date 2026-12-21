@@ -1,3 +1,4 @@
+#include "app.h"
 #include "bookshelf.h"
 #include "library.h"
 #include "shapes.h"
@@ -5,14 +6,11 @@
 #include <QFile>
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
-#include <QSocketNotifier>
-#include <csignal>
+#include <QtQml/qqmlextensionplugin.h>
 #include <cstdio>
 #include <cstring>
-#include <sys/eventfd.h>
-#include <unistd.h>
 
-static int stopEvent = -1;
+Q_IMPORT_QML_PLUGIN(KitPlugin)
 
 // diagrams --to-library FOLDER [NAME...]: puts the diagrams that changed into the reader's library, without a screen
 static int toLibrary(int argc, char *argv[]) {
@@ -26,18 +24,12 @@ static int toLibrary(int argc, char *argv[]) {
 
 int main(int argc, char *argv[]) {
     if (argc > 2 && !std::strcmp(argv[1], "--to-library")) return toLibrary(argc, argv);
-    // Qt waits 5 ms before every frame in case more comes. Ink cannot spare them.
-    if (!qEnvironmentVariableIsSet("QT_QPA_UPDATE_IDLE_TIME")) qputenv("QT_QPA_UPDATE_IDLE_TIME", "0");
+    Kit::beforeApp();
     QGuiApplication app(argc, argv);
     app.setOrganizationName("remarkable-diagrams");
     app.setApplicationName("diagrams");
+    Kit::setUp(app);                                           // no blinking cursor; on a stop from the system, leave in order
     if (QFile f(":/assets/stencils.json"); f.open(QFile::ReadOnly)) Stencils::load(f.readAll());
-
-    // When the system stops the app, leave in order: that saves the diagram
-    stopEvent = eventfd(0, EFD_CLOEXEC | EFD_NONBLOCK);
-    QSocketNotifier stop(stopEvent, QSocketNotifier::Read);
-    QObject::connect(&stop, &QSocketNotifier::activated, &app, &QCoreApplication::quit);
-    for (int s : {SIGTERM, SIGINT, SIGHUP}) std::signal(s, [](int) { const uint64_t one = 1; if (write(stopEvent, &one, sizeof one) < 0) _exit(1); });
 
     QQmlApplicationEngine engine;
     QObject::connect(&engine, &QQmlApplicationEngine::objectCreationFailed, &app, [] { QCoreApplication::exit(1); }, Qt::QueuedConnection);

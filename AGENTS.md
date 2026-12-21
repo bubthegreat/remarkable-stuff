@@ -1,6 +1,7 @@
 # Guidance for agents
 
-Projects for one person's reMarkable Paper Pro: `vm`, `setup`, `notelinks`, `diagrams`, `sync`. Read the README of the
+Projects for one person's reMarkable Paper Pro: `vm`, `setup`, `notelinks`, `diagrams`, `kit`, `sync`. A new app is built on
+`kit`, so that it sleeps and refreshes as the others do. Read the README of the
 folder you work in, and `docs/design.md` where there is one, before you change something.
 
 ## Rules for the real tablet
@@ -39,6 +40,7 @@ A VM that is paired with the account is one of the owner's devices: what changes
 | `setup` | `make` (the throwaway VM) | `make test` | `TABLET='docker exec -i CONTAINER guest' ANY_MODEL=1 ./tablet.sh …` |
 | `notelinks` | `make build` | `make test` | `TABLET='docker exec -i CONTAINER guest' ANY_MODEL=1 tablet/tablet.sh …` |
 | `diagrams` | `make build` | `make test` | the same `TABLET=…`, then `tablet/tablet.sh open` |
+| `kit` | through an app that uses it | that app's `make test` | that app, in the VM |
 | `sync` | `uv sync --dev` | `uv run pytest` | `--dry-run` first; `sync`, `sync-up` and `watch` write to the owner's account |
 
 A new dependency on this computer goes into `setup/need.sh`; one on the tablet into `setup/connect.sh` and the base

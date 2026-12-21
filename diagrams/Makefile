@@ -3,7 +3,7 @@
 # make test     the tests, on this computer (needs Docker)
 .PHONY: assets build test
 SDK = remarkable-vm-sdk
-RUN = docker run --rm --user $$(id -u):$$(id -g) -v "$(CURDIR)":/src
+RUN = docker run --rm --user $$(id -u):$$(id -g) -v "$(CURDIR)":/src -v "$(CURDIR)/../kit":/kit:ro
 
 assets: assets/shapes.json
 assets/shapes.json: tools/make-assets.mjs tools/general.json

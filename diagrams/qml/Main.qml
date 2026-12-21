@@ -1,13 +1,11 @@
 import QtQuick
 import Diagrams
+import Kit
 
-Window {
+AppWindow {
     id: window
-    width: Screen.width > 0 ? Screen.width : 1620
-    height: Screen.height > 0 ? Screen.height : 2160
-    visible: true
     title: "Diagrams"
-    color: "white"
+    onSleeping: canvas.save()                                  // the tablet may not wake before the battery runs out
 
     property string startWith
     Component.onCompleted: if (startWith !== "") openFile(startWith)

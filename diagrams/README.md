@@ -10,7 +10,7 @@ and nothing else.
 
 Firmware 3.29.1.0. Tested in a virtual tablet ([`vm/`](../vm)); installed and started on a real one on 2026-12-17. Still to be
 judged there: how fast the
-marker feels, how the colours and the e-paper refresh look, pinch to zoom, and sleep while the app is open.
+marker feels, how the colours and the e-paper refresh look, and pinch to zoom.
 
 ## Using it
 
@@ -18,6 +18,7 @@ marker feels, how the colours and the e-paper refresh look, pinch to zoom, and s
 |---|---|
 | **New diagram** | blank, or from a template: flowchart, org chart, mind map, swimlanes, timeline, kanban board |
 | **Finger** | tap to select, drag to move, drag a corner to resize, drag the empty canvas to pan, pinch to zoom. While moving or resizing, edges and middles that come close to those of a shape nearby line up with it, and a dashed line shows it; otherwise the grid |
+| **Sleep** | as in the reader: the power button, closing the cover, or the reader's "sleep after" time without use. The diagram is saved first, and the reader's sleep picture shows (see [`kit/`](../kit)) |
 | **Marker** | writes on the shape under it, on a connector, or on the canvas |
 | **Sketch** | draw a rough box, circle, triangle, right triangle, diamond or parallelogram, in one or more strokes, and it becomes a neat one; a triangle keeps its tip where you drew it. A line from shape to shape becomes a connector, and so does an arrow (a line with a head) that ends in the open. A box around shapes becomes a group. While writing, hold the marker still at the end of a drawing for the same |
 | **Eraser** | the marker's other end, or **Erase**: rub writing away. Cross a connector, or a shape from outside, to delete it. Who starts inside a shape erases only the writing there. Groups are never erased this way |
